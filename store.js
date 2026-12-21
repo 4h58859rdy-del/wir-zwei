@@ -76,6 +76,14 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
+  // Alle Stimmen vor einem Tag (zum Lernen eurer Vorlieben)
+  watchHistory(coupleId, beforeDay, cb) {
+    const q = this.fb.query(this.fb.collection(this.db, "couples", coupleId, "votes"),
+      this.fb.where("day", "<", beforeDay));
+    return this.fb.onSnapshot(q, (snap) => cb(snap.docs.map(d => d.data())),
+      (err) => console.error(err));
+  }
+
   // Einkaufszettel
   async addItem(coupleId, item) {
     await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "items", item.id), item);
@@ -172,6 +180,15 @@ class LocalStore {
       const all = this.read().votes;
       cb(Object.entries(all)
         .filter(([k, v]) => k.startsWith(coupleId + "/") && v.day === day)
+        .map(([, v]) => v));
+    });
+  }
+
+  watchHistory(coupleId, beforeDay, cb) {
+    return this.listen(() => {
+      const all = this.read().votes;
+      cb(Object.entries(all)
+        .filter(([k, v]) => k.startsWith(coupleId + "/") && v.day < beforeDay)
         .map(([, v]) => v));
     });
   }

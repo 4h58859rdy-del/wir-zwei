@@ -1,5 +1,5 @@
 import { createStore, randomId, PairError } from "./store.js";
-import { suggestionsFor, dayKey } from "./suggestions.js";
+import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { FIGURES, figureFor } from "./figures.js";
 
 const $app = document.getElementById("app");
@@ -38,6 +38,7 @@ const pendingJoin = new URLSearchParams(location.hash.slice(1)).get("join");
 let members = null;           // { memberId: name } oder null
 let votes = [];
 let items = [];
+let prefs = NO_PREFS;          // gelernt aus allen Stimmen vor heute
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
 let view = "today";           // "today" | "shop" | "settings"
 let today = dayKey();
@@ -203,7 +204,7 @@ function renderWaiting() {
 
 function renderToday() {
   const p = partner();
-  const list = suggestionsFor(today, me.coupleId, shuffles[today] ?? 0).map(s => {
+  const list = suggestionsFor(today, me.coupleId, shuffles[today] ?? 0, new Date(), prefs).map(s => {
     const mine = votes.find(v => v.suggestionId === s.id && v.memberId === me.memberId)?.value;
     const theirs = votes.find(v => v.suggestionId === s.id && v.memberId === p.id)?.value;
     return { s, mine, theirs, match: mine === 1 && theirs === 1 };
@@ -330,6 +331,24 @@ function fail(err) {
   render();
 }
 
+function tasteCard() {
+  const entries = Object.entries(prefs.catScore ?? {}).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) {
+    return `<div class="card"><strong>Das mögt ihr</strong>
+      <p class="muted small">Stimmt ein paar Tage ab, dann lernt die App, was euch gefällt, und schlägt mehr davon vor.</p></div>`;
+  }
+  const max = Math.max(...entries.map(([, v]) => Math.abs(v)), 1);
+  return `<div class="card"><strong>Das mögt ihr</strong>
+    <p class="muted small">Gelernt aus ${prefs.votes} Stimmen. Beliebtes kommt öfter, Unbeliebtes seltener.</p>
+    ${entries.map(([c, v]) => `
+      <div class="taste">
+        <span>${esc(c)}</span>
+        <span class="bar"><span class="${v >= 0 ? "pos" : "neg"}" style="width:${Math.round(Math.abs(v) / max * 100)}%"></span></span>
+        <span class="muted small">${v > 0 ? "👍" : v < 0 ? "👎" : "·"}</span>
+      </div>`).join("")}
+  </div>`;
+}
+
 function renderSettings() {
   const p = partner();
   $app.innerHTML = `
@@ -340,6 +359,7 @@ function renderSettings() {
         <div class="who">${avatar(me.name, "sm")} Ich: <strong>${esc(me.name)}</strong></div>
         <div class="who">${p ? avatar(p.name, "sm") : ""} Partner: <strong>${esc(p?.name ?? "noch nicht verbunden")}</strong></div>
       </div>
+      ${tasteCard()}
       <div class="card">
         <strong>Auf den Home-Bildschirm legen</strong>
         <p class="muted small">In Safari unten auf <b>Teilen</b> tippen, dann <b>„Zum Home-Bildschirm“</b>. Danach öffnet sich die App wie eine normale App und bleibt verbunden.</p>
@@ -406,6 +426,10 @@ function start() {
   }));
   unsub.push(store.watchVotes(me.coupleId, today, (list) => {
     votes = list;
+    render();
+  }));
+  unsub.push(store.watchHistory(me.coupleId, today, (list) => {
+    prefs = learnPreferences(list);
     render();
   }));
   unsub.push(store.watchItems(me.coupleId, (list) => {

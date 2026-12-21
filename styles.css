@@ -128,3 +128,8 @@ form#nameForm { display: grid; gap: 12px; max-width: 320px; margin: 20px auto; }
 .empty { text-align: center; padding: 24px 0; }
 .empty .avatar { width: 56px; height: 56px; opacity: .85; }
 button.shuffle { color: var(--pink); font-weight: 600; margin-top: 4px; }
+.taste { display: grid; grid-template-columns: 130px 1fr 24px; align-items: center; gap: 8px; margin: 6px 0; font-size: 15px; }
+.taste .bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.taste .bar span { display: block; height: 100%; border-radius: 99px; }
+.taste .pos { background: var(--pink); }
+.taste .neg { background: #a99aa1; }

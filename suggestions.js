@@ -146,18 +146,19 @@ function shuffle(list, rnd) {
  * round = wie oft heute neu gemischt wurde. Bereits gezeigte Vorschläge
  * kommen erst wieder, wenn der Vorrat aufgebraucht ist.
  */
-export function suggestionsFor(day, coupleId, round = 0, date = new Date()) {
+export function suggestionsFor(day, coupleId, round = 0, date = new Date(), prefs = NO_PREFS) {
   const season = seasonOf(date);
   const seen = new Set();
   let picked = [];
   for (let r = 0; r <= round; r++) {
-    picked = pickRound(day, coupleId, r, season, seen);
+    picked = pickRound(day, coupleId, r, season, seen, prefs);
     picked.forEach(s => seen.add(s.id));
   }
   return picked;
 }
 
-function pickRound(day, coupleId, round, season, seen) {
+function pickRound(day, coupleId, round, season, seen, prefs) {
+  const w = (s) => weightOf(s, prefs);
   const rnd = mulberry32(fnv1a(round === 0 ? `${coupleId}|${day}` : `${coupleId}|${day}|${round}`));
   let local = LOCAL.filter(s => fits(s, season) && !seen.has(s.id));
   let all = ALL.filter(s => fits(s, season) && !seen.has(s.id));
@@ -168,14 +169,64 @@ function pickRound(day, coupleId, round, season, seen) {
   }
   // Mischung: höchstens eine Idee aus der Region, der Rest allgemein.
   const picked = [];
-  const firstLocal = shuffle(local, rnd)[0];
+  const firstLocal = weightedShuffle(local, rnd, w)[0];
   if (firstLocal) picked.push(firstLocal);
   const general = all.filter(s => !s.local);
-  for (const s of [...shuffle(general, rnd), ...shuffle(all, rnd)]) {
+  for (const s of [...weightedShuffle(general, rnd, w), ...weightedShuffle(all, rnd, w)]) {
     if (picked.length >= PER_DAY) break;
     if (!picked.includes(s)) picked.push(s);
   }
   return picked;
+}
+
+// ------------------------------------------------------------------ Lernen
+//
+// Aus allen Stimmen VOR heute wird berechnet, was euch gefällt.
+// Beide Handys haben dieselben Stimmen, also rechnen beide dasselbe aus.
+// Heutige Stimmen zählen erst ab morgen, damit sich die Vorschläge nicht
+// beim Abstimmen verändern.
+//
+//  - Kategorie: jedes 👍 +1, jedes 👎 −1, ein Match zusätzlich +2
+//  - Einzelne Idee: Match = darf öfter kommen, beide 👎 = kommt kaum noch
+//  - Es bleibt immer Zufall drin, damit ihr auch Neues entdeckt.
+
+export const NO_PREFS = { cat: {}, item: {} };
+
+export function learnPreferences(history) {
+  const byKey = {};   // "day|suggestionId" -> [values]
+  for (const v of history) {
+    (byKey[`${v.day}|${v.suggestionId}`] ??= []).push(v.value);
+  }
+  const catScore = {};
+  const itemScore = {};
+  for (const [key, values] of Object.entries(byKey)) {
+    const sid = key.split("|")[1];
+    const s = ALL.find(x => x.id === sid);
+    if (!s) continue;
+    let score = values.reduce((sum, v) => sum + (v === 1 ? 1 : -1), 0);
+    const both = values.length >= 2;
+    if (both && values.every(v => v === 1)) score += 2;
+    catScore[s.category] = (catScore[s.category] ?? 0) + score;
+    if (both && values.every(v => v === 1)) itemScore[sid] = (itemScore[sid] ?? 0) + 1;
+    if (both && values.every(v => v === 0)) itemScore[sid] = (itemScore[sid] ?? 0) - 2;
+  }
+  const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  const cat = {}, item = {};
+  for (const [c, sc] of Object.entries(catScore)) cat[c] = clamp(1 + 0.2 * sc, 0.5, 3);
+  for (const [id, sc] of Object.entries(itemScore)) item[id] = sc > 0 ? 1.5 : clamp(1 + 0.4 * sc, 0.1, 1);
+  return { cat, item, catScore, votes: history.length };
+}
+
+function weightOf(s, prefs) {
+  return (prefs.cat[s.category] ?? 1) * (prefs.item[s.id] ?? 1);
+}
+
+// Gewichteter Zufall (Efraimidis-Spirakis): höheres Gewicht = eher vorne.
+function weightedShuffle(list, rnd, weight) {
+  return list
+    .map(s => ({ s, k: Math.pow(rnd(), 1 / Math.max(weight(s), 0.01)) }))
+    .sort((a, b) => b.k - a.k)
+    .map(x => x.s);
 }
 
 export function dayKey(date = new Date()) {
