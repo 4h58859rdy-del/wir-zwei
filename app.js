@@ -1,0 +1,396 @@
+import { createStore, randomId, PairError } from "./store.js";
+import { suggestionsFor, dayKey } from "./suggestions.js";
+
+const $app = document.getElementById("app");
+const store = await createStore();
+
+// ------------------------------------------------------------------ Identität
+// Im echten Modus: localStorage. Im Testmodus: sessionStorage, damit jeder Tab
+// eine eigene Person ist. Zusätzlich steckt die Identität in der URL (#c=..&m=..),
+// weil iOS einer Web-App auf dem Home-Bildschirm einen eigenen Speicher gibt.
+const idStore = store.isLocal ? sessionStorage : localStorage;
+const KEY = "paar-identity";
+
+function loadIdentity() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("c") && h.get("m") && h.get("n")) {
+    const id = { coupleId: h.get("c"), memberId: h.get("m"), name: h.get("n") };
+    saveIdentity(id);
+    return id;
+  }
+  try { return JSON.parse(idStore.getItem(KEY)) || {}; } catch { return {}; }
+}
+
+function saveIdentity(id) {
+  idStore.setItem(KEY, JSON.stringify(id));
+  // Identität in die Adresse schreiben, damit "Zum Home-Bildschirm" sie mitnimmt.
+  if (id.coupleId && id.memberId && id.name) {
+    const h = new URLSearchParams({ c: id.coupleId, m: id.memberId, n: id.name });
+    history.replaceState(null, "", `#${h}`);
+  }
+}
+
+let me = loadIdentity();
+const pendingJoin = new URLSearchParams(location.hash.slice(1)).get("join");
+
+// ------------------------------------------------------------------ Zustand
+let members = null;           // { memberId: name } oder null
+let votes = [];
+let items = [];
+let view = "today";           // "today" | "shop" | "settings"
+let today = dayKey();
+let unsub = [];
+let errorText = "";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function partner() {
+  if (!members) return null;
+  const id = Object.keys(members).find(k => k !== me.memberId);
+  return id ? { id, name: members[id] } : null;
+}
+
+function joinUrl(coupleId) {
+  return `${location.origin}${location.pathname}#join=${coupleId}`;
+}
+
+// ------------------------------------------------------------------ Ansichten
+
+function render() {
+  if (!me.name) return renderWelcome();
+  if (!me.coupleId) return renderPairing();
+  if (!partner()) return renderWaiting();
+  if (view === "settings") return renderSettings();
+  if (view === "shop") return renderShopping();
+  renderToday();
+}
+
+function tabBar() {
+  const open = items.filter(i => !i.done).length;
+  return `
+    <nav class="tabbar">
+      <button data-view="today" class="${view === "today" ? "on" : ""}">💡<span>Heute</span></button>
+      <button data-view="shop" class="${view === "shop" ? "on" : ""}">🛒<span>Einkauf${open ? ` (${open})` : ""}</span></button>
+      <button data-view="settings" class="${view === "settings" ? "on" : ""}">⚙️<span>Mehr</span></button>
+    </nav>`;
+}
+
+function bindTabBar() {
+  $app.querySelectorAll(".tabbar button").forEach(b => b.onclick = () => {
+    view = b.dataset.view;
+    render();
+    window.scrollTo(0, 0);
+  });
+}
+
+function banner() {
+  const mode = store.isLocal
+    ? `<div class="mode">Testmodus: Daten bleiben in diesem Browser. Öffne den Kopplungs-Link in einem zweiten Tab, um die zweite Person zu spielen.</div>`
+    : "";
+  const err = errorText ? `<div class="error">${esc(errorText)}</div>` : "";
+  return mode + err;
+}
+
+function renderWelcome() {
+  $app.innerHTML = `
+    ${banner()}
+    <section class="center">
+      <div class="big-emoji">💞</div>
+      <h1>Wir zwei</h1>
+      <p class="muted">Jeden Tag drei Ideen für euch. Ihr stimmt beide ab, und bei einem doppelten Ja habt ihr ein Match.</p>
+      <form id="nameForm">
+        <input id="name" placeholder="Dein Vorname" autocomplete="given-name" maxlength="30" required>
+        <button class="primary">${pendingJoin ? "Verbinden" : "Los geht's"}</button>
+      </form>
+    </section>`;
+  document.getElementById("nameForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const name = document.getElementById("name").value.trim();
+    if (!name) return;
+    me = { name, memberId: randomId(16) };
+    if (pendingJoin) {
+      await join(pendingJoin);
+    } else {
+      saveIdentity(me);
+      render();
+    }
+  };
+}
+
+async function join(coupleId) {
+  try {
+    await store.joinCouple(coupleId, { id: me.memberId, name: me.name });
+    me.coupleId = coupleId;
+    saveIdentity(me);
+    errorText = "";
+    start();
+  } catch (err) {
+    errorText = err instanceof PairError ? err.message : "Verbindung fehlgeschlagen. Bitte nochmal versuchen.";
+    console.error(err);
+    saveIdentity(me);
+    render();
+  }
+}
+
+function renderPairing() {
+  $app.innerHTML = `
+    ${banner()}
+    <section class="center">
+      <h1>Hallo ${esc(me.name)} 👋</h1>
+      <p class="muted">Verbinde dich mit deinem Schatz. Du erstellst einen QR-Code, dein Schatz scannt ihn mit der iPhone-Kamera. Das macht ihr nur einmal.</p>
+      <button class="primary" id="create">QR-Code erstellen</button>
+    </section>`;
+  document.getElementById("create").onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      me.coupleId = await store.createCouple({ id: me.memberId, name: me.name });
+      saveIdentity(me);
+      start();
+    } catch (err) {
+      console.error(err);
+      errorText = "Konnte keinen Code erstellen. Ist die Firebase-Konfiguration richtig?";
+      e.target.disabled = false;
+      render();
+    }
+  };
+}
+
+function renderWaiting() {
+  const url = joinUrl(me.coupleId);
+  const qr = qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  $app.innerHTML = `
+    ${banner()}
+    <section class="center">
+      <h1>Fast geschafft</h1>
+      <p class="muted">Dein Schatz öffnet die iPhone-Kamera und scannt diesen Code.</p>
+      <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>
+      <p class="muted small">Oder den Link schicken:</p>
+      <button id="share">Link teilen</button>
+      <p class="muted small">Diese Seite wechselt automatisch, sobald ihr verbunden seid.</p>
+    </section>`;
+  document.getElementById("share").onclick = async () => {
+    if (navigator.share) {
+      try { await navigator.share({ title: "Wir zwei", text: "Verbinde dich mit mir:", url }); } catch {}
+    } else {
+      await navigator.clipboard?.writeText(url);
+      alert("Link kopiert");
+    }
+  };
+}
+
+function renderToday() {
+  const p = partner();
+  const list = suggestionsFor(today, me.coupleId).map(s => {
+    const mine = votes.find(v => v.suggestionId === s.id && v.memberId === me.memberId)?.value;
+    const theirs = votes.find(v => v.suggestionId === s.id && v.memberId === p.id)?.value;
+    return { s, mine, theirs, match: mine === 1 && theirs === 1 };
+  });
+  const matches = list.filter(r => r.match);
+
+  const partnerLine = (r) => {
+    const n = esc(p.name);
+    if (r.theirs === undefined) return `${n} hat noch nicht abgestimmt.`;
+    if (r.mine === undefined) return `${n} hat schon abgestimmt 🤫 Stimm ab, um es zu sehen.`;
+    return r.theirs === 1 ? `${n}: 👍 Bin dabei` : `${n}: 👎 Lieber nicht`;
+  };
+
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top">
+      <div>
+        <div class="muted small">${new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })}</div>
+        <h1>Heute für ${esc(me.name)} & ${esc(p.name)}</h1>
+      </div>
+    </header>
+    ${matches.length ? `
+      <div class="match-banner">
+        <strong>🎉 Ihr habt ein Match!</strong>
+        <div>${matches.map(m => esc(m.s.title)).join(" · ")}</div>
+      </div>` : ""}
+    ${list.map(r => `
+      <article class="card ${r.match ? "is-match" : ""}">
+        <div class="card-head">
+          <span class="emoji">${r.s.emoji}</span>
+          <div>
+            <h2>${esc(r.s.title)}</h2>
+            <div class="muted small">${esc(r.s.category)}${r.s.local ? " · 📍 Bei euch in der Nähe" : ""}</div>
+          </div>
+          ${r.match ? `<span class="pill">Match!</span>` : ""}
+        </div>
+        <p>${esc(r.s.detail)}</p>
+        <div class="votes">
+          <button class="yes ${r.mine === 1 ? "on" : ""}" data-sid="${r.s.id}" data-v="1">👍 Bin dabei</button>
+          <button class="no ${r.mine === 0 ? "on" : ""}" data-sid="${r.s.id}" data-v="0">👎 Lieber nicht</button>
+        </div>
+        <div class="muted small">${partnerLine(r)}</div>
+      </article>`).join("")}
+    <p class="muted small center">Morgen gibt's neue Vorschläge.</p>
+    ${tabBar()}`;
+
+  $app.querySelectorAll(".votes button").forEach(b => b.onclick = () =>
+    vote(b.dataset.sid, Number(b.dataset.v)));
+  bindTabBar();
+}
+
+function renderShopping() {
+  // Eingabe und Fokus über das Neuzeichnen retten (Partner ändert gleichzeitig etwas).
+  const old = document.getElementById("newItem");
+  const draft = old?.value ?? "";
+  const hadFocus = old && document.activeElement === old;
+
+  const sorted = [...items].sort((a, b) => (a.done - b.done) || (a.at - b.at));
+  const doneCount = items.filter(i => i.done).length;
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Einkaufszettel</h1></header>
+    <form id="addForm" class="add-row">
+      <input id="newItem" placeholder="Was fehlt? z. B. Milch" maxlength="80" autocomplete="off" enterkeyhint="done">
+      <button class="primary" aria-label="Hinzufügen">+</button>
+    </form>
+    ${sorted.length === 0 ? `<p class="muted center">Der Zettel ist leer. Alles da! 🎉</p>` : ""}
+    <ul class="list">
+      ${sorted.map(i => `
+        <li class="${i.done ? "done" : ""}">
+          <label>
+            <input type="checkbox" data-id="${esc(i.id)}" ${i.done ? "checked" : ""}>
+            <span class="text">${esc(i.text)}</span>
+          </label>
+          <span class="muted small by">${esc(i.by)}</span>
+          <button class="del" data-id="${esc(i.id)}" aria-label="Löschen">✕</button>
+        </li>`).join("")}
+    </ul>
+    ${doneCount ? `<button id="clearDone" class="ghost">Erledigte entfernen (${doneCount})</button>` : ""}
+    ${tabBar()}`;
+
+  const input = document.getElementById("newItem");
+  input.value = draft;
+  if (hadFocus) input.focus();
+
+  document.getElementById("addForm").onsubmit = (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    const item = { id: randomId(12), text, done: false, by: me.name, at: Date.now() };
+    items = [...items, item];
+    renderShopping();
+    document.getElementById("newItem").focus();
+    store.addItem(me.coupleId, item).catch(fail);
+  };
+  $app.querySelectorAll(".list input[type=checkbox]").forEach(cb => cb.onchange = () => {
+    items = items.map(i => i.id === cb.dataset.id ? { ...i, done: cb.checked } : i);
+    renderShopping();
+    store.setItemDone(me.coupleId, cb.dataset.id, cb.checked).catch(fail);
+  });
+  $app.querySelectorAll(".list .del").forEach(b => b.onclick = () => {
+    items = items.filter(i => i.id !== b.dataset.id);
+    renderShopping();
+    store.deleteItem(me.coupleId, b.dataset.id).catch(fail);
+  });
+  document.getElementById("clearDone")?.addEventListener("click", () => {
+    const done = items.filter(i => i.done);
+    items = items.filter(i => !i.done);
+    renderShopping();
+    done.forEach(i => store.deleteItem(me.coupleId, i.id).catch(fail));
+  });
+  bindTabBar();
+}
+
+function fail(err) {
+  console.error(err);
+  errorText = "Änderung konnte nicht gespeichert werden. Bist du online?";
+  render();
+}
+
+function renderSettings() {
+  const p = partner();
+  $app.innerHTML = `
+    ${banner()}
+    <section>
+      <h1>Mehr</h1>
+      <div class="card">
+        <div>Ich: <strong>${esc(me.name)}</strong></div>
+        <div>Partner: <strong>${esc(p?.name ?? "noch nicht verbunden")}</strong></div>
+      </div>
+      <div class="card">
+        <strong>Auf den Home-Bildschirm legen</strong>
+        <p class="muted small">In Safari unten auf <b>Teilen</b> tippen, dann <b>„Zum Home-Bildschirm“</b>. Danach öffnet sich die App wie eine normale App und bleibt verbunden.</p>
+      </div>
+      <button id="unpair" class="danger">Verbindung trennen</button>
+    </section>
+    ${tabBar()}`;
+  bindTabBar();
+  document.getElementById("unpair").onclick = () => {
+    if (!confirm("Wirklich trennen? Ihr müsst euch danach neu verbinden.")) return;
+    stop();
+    me = { name: me.name, memberId: me.memberId };
+    idStore.setItem(KEY, JSON.stringify(me));
+    history.replaceState(null, "", location.pathname);
+    members = null;
+    votes = [];
+    items = [];
+    view = "today";
+    render();
+  };
+}
+
+// ------------------------------------------------------------------ Aktionen
+
+async function vote(suggestionId, value) {
+  const v = { day: today, suggestionId, memberId: me.memberId, name: me.name, value };
+  votes = [...votes.filter(x => !(x.suggestionId === suggestionId && x.memberId === me.memberId)), v];
+  render();
+  try {
+    await store.setVote(me.coupleId, v);
+    errorText = "";
+  } catch (err) {
+    console.error(err);
+    errorText = "Stimme konnte nicht gespeichert werden. Bist du online?";
+    render();
+  }
+}
+
+function stop() {
+  unsub.forEach(u => u());
+  unsub = [];
+}
+
+function start() {
+  stop();
+  today = dayKey();
+  unsub.push(store.watchCouple(me.coupleId, (m) => {
+    members = m;
+    if (m === null) errorText = "Euer Paar wurde nicht gefunden.";
+    render();
+  }));
+  unsub.push(store.watchVotes(me.coupleId, today, (list) => {
+    votes = list;
+    render();
+  }));
+  unsub.push(store.watchItems(me.coupleId, (list) => {
+    items = list;
+    render();
+  }));
+}
+
+// Neuer Tag, während die App offen ist? Beim Zurückkehren neu laden.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && me.coupleId && dayKey() !== today) start();
+});
+
+// ------------------------------------------------------------------ Start
+
+if (pendingJoin && me.name && me.memberId && me.coupleId !== pendingJoin) {
+  await join(pendingJoin);
+} else if (me.coupleId) {
+  start();
+} else {
+  render();
+}
+
+if ("serviceWorker" in navigator && !store.isLocal) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}

@@ -1,0 +1,83 @@
+# Wir zwei – Web-App für zwei iPhones (kostenlos)
+
+Eine Web-App, die ihr auf beiden iPhones wie eine normale App auf den Home-Bildschirm legt. Kein App Store, kein Apple-Developer-Account, keine laufenden Kosten.
+
+## Funktionen
+
+- **Einmalige Kopplung per QR-Code:** Person A tippt „QR-Code erstellen“, Person B scannt ihn mit der iPhone-Kamera. Fertig, ab dann bleibt ihr verbunden.
+- **3 Vorschläge pro Tag**, passend zur Jahreszeit, mindestens einer aus der Region Wermelskirchen / Remscheid. Beide Handys sehen dieselben.
+- **Abstimmen** mit 👍 / 👎. Die Stimme des anderen wird erst sichtbar, wenn du selbst abgestimmt hast. Doppeltes Ja = **Match** 🎉.
+- **Gemeinsamer Einkaufszettel:** hinzufügen, abhaken, löschen. Änderungen erscheinen sofort auf dem anderen Handy.
+- Live-Synchronisierung, Dunkelmodus, funktioniert offline (zeigt dann den letzten Stand).
+
+## Was kostenlos ist und warum
+
+| Teil | Dienst | Kosten |
+|---|---|---|
+| Datenbank (Stimmen, Einkaufszettel) | Google Firebase Firestore, „Spark“-Tarif | 0 € (50.000 Lesezugriffe/Tag, ihr braucht ca. 1 %) |
+| Webseite | Netlify, Firebase Hosting oder GitHub Pages | 0 € |
+
+Für Firebase reicht ein Google-Konto. Eine Kreditkarte ist im Spark-Tarif nicht nötig.
+
+## Sofort ausprobieren (ohne Einrichtung)
+
+Solange `firebase-config.js` leer ist, läuft die App im **Testmodus**: Alles bleibt in einem Browser, zwei Tabs spielen zwei Handys.
+
+```bash
+cd PaarWeb
+python3 -m http.server 8000
+```
+Dann `http://localhost:8000` öffnen, Namen eingeben, QR-Code erstellen. Den Link unter „Link teilen“ (oder in der Adresszeile nach `#join=`) in einem **neuen Tab** öffnen, zweiten Namen eingeben. Ab jetzt könnt ihr in beiden Tabs abstimmen und den Einkaufszettel benutzen.
+
+## Einrichten für zwei echte Handys (ca. 15 Minuten)
+
+### 1. Firebase-Projekt anlegen
+1. [console.firebase.google.com](https://console.firebase.google.com) öffnen, mit Google-Konto anmelden.
+2. **Projekt erstellen**, Name z. B. `wir-zwei`. Google Analytics kannst du ausschalten.
+3. Links **Build › Firestore Database › Datenbank erstellen**. Standort `europe-west3 (Frankfurt)`, Modus **Produktion**.
+4. Reiter **Regeln**: den Inhalt von `firestore.rules` hineinkopieren und **Veröffentlichen**.
+
+### 2. Web-App registrieren
+1. Projektübersicht › Zahnrad › **Projekteinstellungen** › unten **App hinzufügen** › Web-Symbol `</>`.
+2. Name `Wir zwei`, Hosting-Haken weglassen, **Registrieren**.
+3. Firebase zeigt ein `firebaseConfig = { apiKey: ..., ... }`. Diese Werte in `firebase-config.js` eintragen und speichern.
+
+### 3. Online stellen
+**Einfachster Weg, Netlify Drop (ohne Terminal):**
+1. [app.netlify.com/drop](https://app.netlify.com/drop) öffnen, kostenloses Konto anlegen.
+2. Den ganzen Ordner `PaarWeb` in das Feld ziehen.
+3. Du bekommst eine Adresse wie `https://wir-zwei-123.netlify.app`. Unter *Site configuration › Change site name* kannst du sie umbenennen.
+
+**Alternative, Firebase Hosting (alles bei Google, braucht Node.js):**
+```bash
+npm install -g firebase-tools
+firebase login
+cd PaarWeb
+firebase init hosting     # vorhandenes Projekt wählen, Public directory: .  ,  Single-page: No
+firebase deploy
+```
+
+### 4. Auf beiden iPhones einrichten
+1. **iPhone 1:** Adresse in **Safari** öffnen, Namen eingeben, **QR-Code erstellen**.
+2. **iPhone 2:** Kamera-App öffnen, auf den QR-Code halten, Link antippen, Namen eingeben. Beide Handys springen auf „Heute“.
+3. **Auf beiden:** In Safari unten **Teilen** › **„Zum Home-Bildschirm“**. Erst *nach* dem Koppeln machen, dann nimmt die Home-Bildschirm-App die Verbindung mit.
+
+## Annahmen und Grenzen
+
+- **Sicherheit:** Die Paar-ID im QR-Code ist ein 24-stelliger Zufallsschlüssel. Wer ihn nicht hat, kommt nicht an eure Daten, und niemand kann eine Liste aller Paare abrufen. Es gibt aber keine Passwörter. Den QR-Code also nicht öffentlich posten. Gespeichert werden nur Vornamen, Ja/Nein-Stimmen und der Einkaufszettel.
+- **Keine Push-Mitteilungen** in Version 1. Auf dem iPhone bräuchte das einen kleinen Server. Die App aktualisiert sich live, solange sie offen ist.
+- **Vorschläge** kommen aus einer festen Liste (33 Ideen, 13 davon aus eurer Gegend). Öffnungszeiten vorher kurz prüfen. KI-Vorschläge aus aktuellen Web-Trends sind der nächste Schritt.
+- Getestet im Testmodus mit Chrome (Kopplung, Abstimmung, Match, Einkaufszettel, dritte Person wird abgelehnt). Die Firebase-Verbindung konnte ich ohne euer Firebase-Projekt nicht live testen.
+
+## Dateien
+
+```
+index.html            Startseite
+app.js                Oberfläche und Ablauf
+store.js              Datenspeicher (Firebase oder Testmodus)
+suggestions.js        Vorschlagskatalog und Tagesauswahl
+firebase-config.js    HIER eure Firebase-Werte eintragen
+firestore.rules       Sicherheitsregeln für die Datenbank
+styles.css, manifest.webmanifest, sw.js, icon-*.png
+vendor/               QR-Code-Bibliothek und Firebase-SDK (lokal, kein CDN nötig)
+```

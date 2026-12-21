@@ -1,0 +1,192 @@
+// Datenspeicher mit zwei Umsetzungen:
+//  - FirebaseStore: echte Verbindung zwischen zwei Handys (Firestore, kostenloser Spark-Tarif)
+//  - LocalStore: Testmodus im Browser, zwei Tabs synchronisieren sich gegenseitig
+//
+// Datenmodell:
+//  couples/{coupleId}                      { members: { memberId: name }, createdAt }
+//  couples/{coupleId}/votes/{day_sid_mid}  { day, suggestionId, memberId, name, value (1|0) }
+//  couples/{coupleId}/items/{itemId}       { text, done, by, at }   (Einkaufszettel)
+//
+// Die coupleId ist ein langer Zufallswert (24 Zeichen) und steckt nur im QR-Code.
+// Wer sie nicht kennt, kann die Daten nicht finden.
+
+import { firebaseConfig } from "./firebase-config.js";
+
+export function randomId(len = 24) {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(len));
+  return Array.from(bytes, b => abc[b % abc.length]).join("");
+}
+
+const voteId = (v) => `${v.day}_${v.suggestionId}_${v.memberId}`;
+
+export class PairError extends Error {}
+
+// ---------------------------------------------------------------- Firebase
+
+class FirebaseStore {
+  constructor(fb) {
+    this.fb = fb;
+    const app = fb.initializeApp(firebaseConfig);
+    this.db = fb.getFirestore(app);
+    this.isLocal = false;
+  }
+
+  async createCouple(me) {
+    const id = randomId();
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", id), {
+      members: { [me.id]: me.name },
+      createdAt: this.fb.serverTimestamp(),
+    });
+    return id;
+  }
+
+  async joinCouple(coupleId, me) {
+    const ref = this.fb.doc(this.db, "couples", coupleId);
+    await this.fb.runTransaction(this.db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw new PairError("Dieser QR-Code ist ungültig oder abgelaufen.");
+      const members = snap.data().members || {};
+      if (members[me.id]) return;
+      if (Object.keys(members).length >= 2) throw new PairError("Dieses Paar hat schon zwei Mitglieder.");
+      tx.update(ref, { [`members.${me.id}`]: me.name });
+    });
+  }
+
+  watchCouple(coupleId, cb) {
+    return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId),
+      (snap) => cb(snap.exists() ? snap.data().members || {} : null),
+      (err) => console.error(err));
+  }
+
+  async setVote(coupleId, vote) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "votes", voteId(vote)), vote);
+  }
+
+  watchVotes(coupleId, day, cb) {
+    const q = this.fb.query(this.fb.collection(this.db, "couples", coupleId, "votes"),
+      this.fb.where("day", "==", day));
+    return this.fb.onSnapshot(q, (snap) => cb(snap.docs.map(d => d.data())),
+      (err) => console.error(err));
+  }
+
+  // Einkaufszettel
+  async addItem(coupleId, item) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "items", item.id), item);
+  }
+
+  async setItemDone(coupleId, itemId, done) {
+    await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId, "items", itemId), { done });
+  }
+
+  async deleteItem(coupleId, itemId) {
+    await this.fb.deleteDoc(this.fb.doc(this.db, "couples", coupleId, "items", itemId));
+  }
+
+  watchItems(coupleId, cb) {
+    return this.fb.onSnapshot(this.fb.collection(this.db, "couples", coupleId, "items"),
+      (snap) => cb(snap.docs.map(d => d.data())), (err) => console.error(err));
+  }
+}
+
+// ---------------------------------------------------------------- Lokal
+
+const LKEY = "paar-local-db";
+
+class LocalStore {
+  constructor() {
+    this.isLocal = true;
+    this.listeners = new Set();
+    this.channel = "BroadcastChannel" in window ? new BroadcastChannel("paar-local") : null;
+    this.channel?.addEventListener("message", () => this.emit());
+    window.addEventListener("storage", (e) => { if (e.key === LKEY) this.emit(); });
+  }
+
+  read() {
+    const db = JSON.parse(localStorage.getItem(LKEY) || "{}");
+    db.couples ??= {}; db.votes ??= {}; db.items ??= {};
+    return db;
+  }
+
+  write(db) {
+    localStorage.setItem(LKEY, JSON.stringify(db));
+    this.channel?.postMessage("changed");
+    this.emit();
+  }
+
+  emit() { for (const l of this.listeners) l(); }
+
+  listen(fn) {
+    this.listeners.add(fn);
+    fn();
+    return () => this.listeners.delete(fn);
+  }
+
+  async createCouple(me) {
+    const id = randomId();
+    const db = this.read();
+    db.couples[id] = { members: { [me.id]: me.name } };
+    this.write(db);
+    return id;
+  }
+
+  async joinCouple(coupleId, me) {
+    const db = this.read();
+    const c = db.couples[coupleId];
+    if (!c) throw new PairError("Dieser QR-Code ist ungültig oder abgelaufen.");
+    if (c.members[me.id]) return;
+    if (Object.keys(c.members).length >= 2) throw new PairError("Dieses Paar hat schon zwei Mitglieder.");
+    c.members[me.id] = me.name;
+    this.write(db);
+  }
+
+  watchCouple(coupleId, cb) {
+    return this.listen(() => cb(this.read().couples[coupleId]?.members ?? null));
+  }
+
+  async setVote(coupleId, vote) {
+    const db = this.read();
+    db.votes[`${coupleId}/${voteId(vote)}`] = vote;
+    this.write(db);
+  }
+
+  watchVotes(coupleId, day, cb) {
+    return this.listen(() => {
+      const all = this.read().votes;
+      cb(Object.entries(all)
+        .filter(([k, v]) => k.startsWith(coupleId + "/") && v.day === day)
+        .map(([, v]) => v));
+    });
+  }
+
+  async addItem(coupleId, item) {
+    const db = this.read();
+    db.items[`${coupleId}/${item.id}`] = item;
+    this.write(db);
+  }
+
+  async setItemDone(coupleId, itemId, done) {
+    const db = this.read();
+    const it = db.items[`${coupleId}/${itemId}`];
+    if (it) { it.done = done; this.write(db); }
+  }
+
+  async deleteItem(coupleId, itemId) {
+    const db = this.read();
+    delete db.items[`${coupleId}/${itemId}`];
+    this.write(db);
+  }
+
+  watchItems(coupleId, cb) {
+    return this.listen(() => cb(Object.entries(this.read().items)
+      .filter(([k]) => k.startsWith(coupleId + "/")).map(([, v]) => v)));
+  }
+}
+
+export async function createStore() {
+  if (firebaseConfig.apiKey) {
+    const fb = await import("./vendor/firebase.js");
+    return new FirebaseStore(fb);
+  }
+  return new LocalStore();
+}

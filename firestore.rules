@@ -1,0 +1,35 @@
+rules_version = '2';
+// Sicherheitsregeln für Firestore. In der Firebase-Konsole unter
+// Firestore › Regeln einfügen und "Veröffentlichen" drücken.
+//
+// Prinzip: Die Paar-ID (24 Zufallszeichen) ist der Schlüssel. Man kann sie nicht
+// erraten und keine Liste aller Paare abrufen, nur das eigene Paar öffnen.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /couples/{coupleId} {
+      allow get: if coupleId.size() >= 20;
+      allow list, delete: if false;
+      allow create: if coupleId.size() >= 20
+                    && request.resource.data.members.size() == 1;
+      // Beitreten: höchstens zwei Mitglieder, niemand wird entfernt.
+      allow update: if request.resource.data.members.size() <= 2
+                    && request.resource.data.members.keys().hasAll(resource.data.members.keys());
+
+      match /votes/{voteId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.value in [0, 1]
+                              && request.resource.data.day is string
+                              && request.resource.data.suggestionId is string;
+        allow delete: if false;
+      }
+
+      match /items/{itemId} {
+        allow read, delete: if true;
+        allow create, update: if request.resource.data.text is string
+                              && request.resource.data.text.size() <= 80
+                              && request.resource.data.done is bool;
+      }
+    }
+  }
+}

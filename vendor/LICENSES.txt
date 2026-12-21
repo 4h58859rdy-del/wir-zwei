@@ -1,0 +1,1 @@
+// QR Code Generator, MIT, Kazuhiko Arase; firebase JS SDK 13.5.1 (Apache-2.0)

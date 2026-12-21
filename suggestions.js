@@ -1,0 +1,121 @@
+// Vorschlagskatalog. Version 1: feste Liste, KI-Vorschläge kommen später.
+// season: leer = ganzjährig. local: aus der Region Wermelskirchen / Remscheid.
+
+const S = (id, emoji, title, detail, category, seasons = [], local = false) =>
+  ({ id, emoji, title, detail, category, seasons, local });
+
+export const LOCAL = [
+  S("loc-muengsten", "🌉", "Müngstener Brücke & Brückenpark",
+    "Spaziergang durch den Brückenpark unter Deutschlands höchster Eisenbahnbrücke, danach Kaffee an der Wupper.",
+    "Draußen", ["spring", "summer", "autumn"], true),
+  S("loc-schlossburg", "🏰", "Ausflug nach Schloss Burg",
+    "Burg an der Wupper anschauen und Bergische Waffeln essen. Im Sommer mit der Seilbahn hoch.", "Kultur", [], true),
+  S("loc-roentgen", "🩻", "Deutsches Röntgen-Museum in Lennep",
+    "Interaktives Museum in Remscheid-Lennep, danach durch die Altstadt bummeln.", "Kultur", [], true),
+  S("loc-werkzeug", "🛠️", "Deutsches Werkzeugmuseum",
+    "Remscheider Industriegeschichte entdecken, überraschend spannend zu zweit.", "Kultur", [], true),
+  S("loc-lennep", "🏘️", "Altstadt Lennep am Abend",
+    "Schieferhäuser, kleine Gassen, irgendwo einkehren und den Abend ausklingen lassen.", "Essen & Trinken", [], true),
+  S("loc-balkantrasse", "🚲", "Radtour auf der Balkantrasse",
+    "Der Bahntrassen-Radweg verbindet Wermelskirchen und Lennep, fast ohne Steigung. Picknick einpacken!",
+    "Aktiv", ["spring", "summer", "autumn"], true),
+  S("loc-eschbach", "💧", "Runde um die Eschbachtalsperre",
+    "Ruhiger Rundweg an Deutschlands ältester Trinkwassertalsperre in Remscheid.", "Draußen", [], true),
+  S("loc-dhuenn", "🌲", "Wandern an der Dhünntalsperre",
+    "Waldwege rund um die große Talsperre bei Wermelskirchen. Thermoskanne mitnehmen.", "Draußen", [], true),
+  S("loc-bever", "🏊", "Badetag an der Bever-Talsperre",
+    "Im Sommer schwimmen und in der Sonne liegen bei Hückeswagen.", "Draußen", ["summer"], true),
+  S("loc-h2o", "🧖", "Sauna-Abend im H2O Remscheid",
+    "Sauna und Schwimmen, perfekt für graue Tage.", "Gemütlich", ["autumn", "winter", "spring"], true),
+  S("loc-teootto", "🎭", "Abend im Teo Otto Theater",
+    "Spielplan checken und spontan Karten für ein Stück oder Konzert holen.", "Kultur", [], true),
+  S("loc-streifzug", "🥾", "Einen Bergischen Streifzug wandern",
+    "Einer der ausgeschilderten Themen-Wanderwege rund um Wermelskirchen.", "Aktiv", ["spring", "summer", "autumn"], true),
+  S("loc-weihnachtsmarkt", "🎄", "Weihnachtsmarkt in der Region",
+    "Glühwein, Reibekuchen und Lichter, z. B. in Lennep, Wermelskirchen oder auf Schloss Burg.", "Essen & Trinken", ["winter"], true),
+];
+
+export const GENERAL = [
+  S("gen-cook", "🍝", "Zusammen etwas Neues kochen", "Ein Gericht, das ihr beide noch nie gemacht habt. Einer schnippelt, einer rührt.", "Gemütlich"),
+  S("gen-movienight", "🎬", "Kinoabend mit Themen-Snacks", "Film auswählen, passende Snacks dazu (Italien-Film = Pizza).", "Gemütlich"),
+  S("gen-boardgame", "🎲", "Spieleabend zu zweit", "Ein Brett- oder Kartenspiel, Verlierer macht morgen das Frühstück.", "Gemütlich"),
+  S("gen-photowalk", "📸", "Foto-Spaziergang", "Jeder macht 10 Fotos zu einem Thema (z. B. „rot“), danach vergleichen.", "Draußen"),
+  S("gen-breakfast", "🥐", "Frühstück im Bett", "Wer früher wach ist, überrascht den anderen.", "Überraschung"),
+  S("gen-questions", "💬", "36 Fragen zum Verlieben", "Die bekannten Fragen von Arthur Aron abwechselnd stellen, ohne Handy.", "Gemütlich"),
+  S("gen-sunset", "🌅", "Sonnenuntergang anschauen", "Einen Aussichtspunkt suchen, Decke mitnehmen.", "Draußen", ["spring", "summer", "autumn"]),
+  S("gen-stars", "✨", "Sterne gucken", "Raus aus der Stadt, Sternbilder-App an, Tee in der Thermoskanne.", "Draußen"),
+  S("gen-restaurant", "🍜", "Restaurant, das ihr nicht kennt", "Eine Küche wählen, die keiner von euch je probiert hat.", "Essen & Trinken"),
+  S("gen-letters", "💌", "Briefe aneinander schreiben", "Jeder schreibt einen kurzen Brief und ihr lest sie euch vor.", "Überraschung"),
+  S("gen-dance", "💃", "Wohnzimmer-Tanzabend", "Jeder baut eine Playlist mit 5 Liedern, Licht runter, los.", "Gemütlich"),
+  S("gen-bake", "🍪", "Plätzchen oder Kuchen backen", "Mit Musik und viel Teig naschen.", "Gemütlich", ["autumn", "winter"]),
+  S("gen-snow", "🛷", "Schneespaziergang", "Wenn's schneit: Schlitten raus! Sonst Wintermantel und heiße Schokolade.", "Draußen", ["winter"]),
+  S("gen-picnic", "🧺", "Picknick im Park", "Jeder bringt eine Überraschung für den Korb mit.", "Draußen", ["spring", "summer"]),
+  S("gen-ice", "⛸️", "Schlittschuhlaufen", "Eisbahn in der Nähe suchen und Hand in Hand fahren (oder fallen).", "Aktiv", ["winter"]),
+  S("gen-bucket", "📝", "Gemeinsame Bucket-List", "10 Dinge aufschreiben, die ihr dieses Jahr zusammen machen wollt.", "Gemütlich"),
+  S("gen-noscreen", "📵", "Handyfreier Abend", "Ab 19 Uhr beide Handys in eine Schublade. Was passiert dann?", "Überraschung"),
+  S("gen-climb", "🧗", "Bouldern ausprobieren", "Halle suchen, Schuhe leihen, gegenseitig anfeuern.", "Aktiv"),
+  S("gen-wellness", "🛁", "Wellness-Abend zuhause", "Gesichtsmasken, Massage, Kerzen, Tee.", "Gemütlich"),
+  S("gen-roadtrip", "🚗", "Spontan-Tagesausflug", "Würfeln, in welche Himmelsrichtung ihr eine Stunde fahrt.", "Überraschung"),
+];
+
+export const ALL = [...LOCAL, ...GENERAL];
+export const PER_DAY = 3;
+
+export function seasonOf(date) {
+  const m = date.getMonth() + 1;
+  if (m >= 3 && m <= 5) return "spring";
+  if (m >= 6 && m <= 8) return "summer";
+  if (m >= 9 && m <= 11) return "autumn";
+  return "winter";
+}
+
+const fits = (s, season) => s.seasons.length === 0 || s.seasons.includes(season);
+
+// Stabiler Hash + Zufallsgenerator, damit beide Handys dieselben Vorschläge berechnen.
+function fnv1a(str) {
+  let h = 0x811c9dc5;
+  for (const ch of new TextEncoder().encode(str)) {
+    h ^= ch;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffle(list, rnd) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** Drei Vorschläge für einen Tag, mindestens einer aus der Region. */
+export function suggestionsFor(day, coupleId, date = new Date()) {
+  const season = seasonOf(date);
+  const rnd = mulberry32(fnv1a(`${coupleId}|${day}`));
+  const picked = [];
+  const firstLocal = shuffle(LOCAL.filter(s => fits(s, season)), rnd)[0];
+  if (firstLocal) picked.push(firstLocal);
+  for (const s of shuffle(ALL.filter(s => fits(s, season)), rnd)) {
+    if (picked.length >= PER_DAY) break;
+    if (!picked.includes(s)) picked.push(s);
+  }
+  return picked;
+}
+
+export function dayKey(date = new Date()) {
+  const p = n => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}
