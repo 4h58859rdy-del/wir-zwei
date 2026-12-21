@@ -127,3 +127,4 @@ form#nameForm { display: grid; gap: 12px; max-width: 320px; margin: 20px auto; }
 .who { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .empty { text-align: center; padding: 24px 0; }
 .empty .avatar { width: 56px; height: 56px; opacity: .85; }
+button.shuffle { color: var(--pink); font-weight: 600; margin-top: 4px; }

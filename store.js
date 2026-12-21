@@ -53,10 +53,16 @@ class FirebaseStore {
     });
   }
 
+  // cb bekommt { members, shuffles } oder null
   watchCouple(coupleId, cb) {
     return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId),
-      (snap) => cb(snap.exists() ? snap.data().members || {} : null),
+      (snap) => cb(snap.exists() ? { members: snap.data().members || {}, shuffles: snap.data().shuffles || {} } : null),
       (err) => console.error(err));
+  }
+
+  // Neu mischen: Zähler pro Tag, beide Handys rechnen daraus dieselben Vorschläge.
+  async setShuffle(coupleId, day, round) {
+    await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId), { [`shuffles.${day}`]: round });
   }
 
   async setVote(coupleId, vote) {
@@ -141,7 +147,18 @@ class LocalStore {
   }
 
   watchCouple(coupleId, cb) {
-    return this.listen(() => cb(this.read().couples[coupleId]?.members ?? null));
+    return this.listen(() => {
+      const c = this.read().couples[coupleId];
+      cb(c ? { members: c.members, shuffles: c.shuffles ?? {} } : null);
+    });
+  }
+
+  async setShuffle(coupleId, day, round) {
+    const db = this.read();
+    const c = db.couples[coupleId];
+    if (!c) return;
+    c.shuffles = { ...(c.shuffles ?? {}), [day]: round };
+    this.write(db);
   }
 
   async setVote(coupleId, vote) {

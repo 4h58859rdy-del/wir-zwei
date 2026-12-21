@@ -101,14 +101,35 @@ function shuffle(list, rnd) {
   return a;
 }
 
-/** Drei Vorschläge für einen Tag, mindestens einer aus der Region. */
-export function suggestionsFor(day, coupleId, date = new Date()) {
+/**
+ * Drei Vorschläge für einen Tag, mindestens einer aus der Region.
+ * round = wie oft heute neu gemischt wurde. Bereits gezeigte Vorschläge
+ * kommen erst wieder, wenn der Vorrat aufgebraucht ist.
+ */
+export function suggestionsFor(day, coupleId, round = 0, date = new Date()) {
   const season = seasonOf(date);
-  const rnd = mulberry32(fnv1a(`${coupleId}|${day}`));
+  const seen = new Set();
+  let picked = [];
+  for (let r = 0; r <= round; r++) {
+    picked = pickRound(day, coupleId, r, season, seen);
+    picked.forEach(s => seen.add(s.id));
+  }
+  return picked;
+}
+
+function pickRound(day, coupleId, round, season, seen) {
+  const rnd = mulberry32(fnv1a(round === 0 ? `${coupleId}|${day}` : `${coupleId}|${day}|${round}`));
+  let local = LOCAL.filter(s => fits(s, season) && !seen.has(s.id));
+  let all = ALL.filter(s => fits(s, season) && !seen.has(s.id));
+  if (all.length < PER_DAY) {             // Vorrat leer: wieder von vorn
+    seen.clear();
+    local = LOCAL.filter(s => fits(s, season));
+    all = ALL.filter(s => fits(s, season));
+  }
   const picked = [];
-  const firstLocal = shuffle(LOCAL.filter(s => fits(s, season)), rnd)[0];
+  const firstLocal = shuffle(local, rnd)[0];
   if (firstLocal) picked.push(firstLocal);
-  for (const s of shuffle(ALL.filter(s => fits(s, season)), rnd)) {
+  for (const s of shuffle(all, rnd)) {
     if (picked.length >= PER_DAY) break;
     if (!picked.includes(s)) picked.push(s);
   }

@@ -38,6 +38,7 @@ const pendingJoin = new URLSearchParams(location.hash.slice(1)).get("join");
 let members = null;           // { memberId: name } oder null
 let votes = [];
 let items = [];
+let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
 let view = "today";           // "today" | "shop" | "settings"
 let today = dayKey();
 let unsub = [];
@@ -202,7 +203,7 @@ function renderWaiting() {
 
 function renderToday() {
   const p = partner();
-  const list = suggestionsFor(today, me.coupleId).map(s => {
+  const list = suggestionsFor(today, me.coupleId, shuffles[today] ?? 0).map(s => {
     const mine = votes.find(v => v.suggestionId === s.id && v.memberId === me.memberId)?.value;
     const theirs = votes.find(v => v.suggestionId === s.id && v.memberId === p.id)?.value;
     return { s, mine, theirs, match: mine === 1 && theirs === 1 };
@@ -249,11 +250,13 @@ function renderToday() {
         </div>
         <div class="muted small partner">${partnerLine(r)}</div>
       </article>`).join("")}
-    <p class="muted small center">Morgen gibt's neue Vorschläge.</p>
+    <button id="reshuffle" class="ghost shuffle">🔀 Neue Vorschläge mischen</button>
+    <p class="muted small center">Morgen gibt's sowieso neue.</p>
     ${tabBar()}`;
 
   $app.querySelectorAll(".votes button").forEach(b => b.onclick = () =>
     vote(b.dataset.sid, Number(b.dataset.v)));
+  document.getElementById("reshuffle").onclick = reshuffle;
   bindTabBar();
 }
 
@@ -375,6 +378,18 @@ async function vote(suggestionId, value) {
   }
 }
 
+async function reshuffle() {
+  const hasVotes = votes.length > 0;
+  if (hasVotes && !confirm("Neue Vorschläge mischen? Die drei aktuellen verschwinden für euch beide.")) return;
+  const next = (shuffles[today] ?? 0) + 1;
+  shuffles = { ...shuffles, [today]: next };
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  try {
+    await store.setShuffle(me.coupleId, today, next);
+  } catch (err) { fail(err); }
+}
+
 function stop() {
   unsub.forEach(u => u());
   unsub = [];
@@ -383,9 +398,10 @@ function stop() {
 function start() {
   stop();
   today = dayKey();
-  unsub.push(store.watchCouple(me.coupleId, (m) => {
-    members = m;
-    if (m === null) errorText = "Euer Paar wurde nicht gefunden.";
+  unsub.push(store.watchCouple(me.coupleId, (c) => {
+    members = c?.members ?? null;
+    shuffles = c?.shuffles ?? {};
+    if (c === null) errorText = "Euer Paar wurde nicht gefunden.";
     render();
   }));
   unsub.push(store.watchVotes(me.coupleId, today, (list) => {
