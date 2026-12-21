@@ -66,7 +66,7 @@ firebase deploy
 
 - **Sicherheit:** Die Paar-ID im QR-Code ist ein 24-stelliger Zufallsschlüssel. Wer ihn nicht hat, kommt nicht an eure Daten, und niemand kann eine Liste aller Paare abrufen. Es gibt aber keine Passwörter. Den QR-Code also nicht öffentlich posten. Gespeichert werden nur Vornamen, Ja/Nein-Stimmen und der Einkaufszettel.
 - **Keine Push-Mitteilungen** in Version 1. Auf dem iPhone bräuchte das einen kleinen Server. Die App aktualisiert sich live, solange sie offen ist.
-- **Vorschläge** kommen aus einer festen Liste (33 Ideen, 13 davon aus eurer Gegend). Öffnungszeiten vorher kurz prüfen. KI-Vorschläge aus aktuellen Web-Trends sind der nächste Schritt.
+- **Vorschläge** kommen aus einer festen Liste (73 Ideen: 60 allgemeine, 13 aus eurer Gegend; pro Tag 1 aus der Gegend + 2 allgemeine). Öffnungszeiten vorher kurz prüfen. KI-Vorschläge aus aktuellen Web-Trends sind der nächste Schritt.
 - Getestet im Testmodus mit Chrome (Kopplung, Abstimmung, Match, Einkaufszettel, dritte Person wird abgelehnt). Die Firebase-Verbindung konnte ich ohne euer Firebase-Projekt nicht live testen.
 
 ## Dateien

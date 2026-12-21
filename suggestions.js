@@ -56,6 +56,46 @@ export const GENERAL = [
   S("gen-climb", "🧗", "Bouldern ausprobieren", "Halle suchen, Schuhe leihen, gegenseitig anfeuern.", "Aktiv"),
   S("gen-wellness", "🛁", "Wellness-Abend zuhause", "Gesichtsmasken, Massage, Kerzen, Tee.", "Gemütlich"),
   S("gen-roadtrip", "🚗", "Spontan-Tagesausflug", "Würfeln, in welche Himmelsrichtung ihr eine Stunde fahrt.", "Überraschung"),
+  S("gen-escape", "🔐", "Escape Room", "Zusammen Rätsel lösen unter Zeitdruck. Zeigt, wie gut ihr als Team seid.", "Aktiv"),
+  S("gen-pottery", "🏺", "Töpfern oder Keramik bemalen", "Jeder gestaltet eine Tasse für den anderen.", "Kultur"),
+  S("gen-karaoke", "🎤", "Karaoke-Abend", "Zuhause mit YouTube oder in einer Bar. Duett ist Pflicht.", "Überraschung"),
+  S("gen-bowling", "🎳", "Bowling", "Verlierer zahlt die Pommes danach.", "Aktiv"),
+  S("gen-minigolf", "⛳", "Minigolf oder Schwarzlicht-Minigolf", "Bei Regen gibt's die Indoor-Variante mit Neonfarben.", "Aktiv"),
+  S("gen-sushi", "🍣", "Sushi selber rollen", "Reis, Nori, Lieblingsfüllungen. Schief ist erlaubt.", "Gemütlich"),
+  S("gen-pizza", "🍕", "Pizza-Wettbewerb", "Jeder belegt eine Pizza für den anderen, dann wird bewertet.", "Gemütlich"),
+  S("gen-fondue", "🫕", "Fondue- oder Raclette-Abend", "Langsam essen, lange reden.", "Gemütlich", ["autumn", "winter"]),
+  S("gen-cocktail", "🍹", "Cocktails mixen", "Jeder erfindet einen Drink und gibt ihm einen Namen.", "Gemütlich"),
+  S("gen-tasting", "🍫", "Blind-Verkostung", "Schokolade, Chips oder Käse mit verbundenen Augen raten.", "Überraschung"),
+  S("gen-brunch", "🥞", "Langer Sonntags-Brunch", "Pancakes, Rührei, frischer O-Saft und kein Wecker.", "Essen & Trinken"),
+  S("gen-cafe", "☕", "Neues Café ausprobieren", "Ein Café, in dem ihr noch nie wart. Jeder bestellt für den anderen.", "Essen & Trinken"),
+  S("gen-streetfood", "🌮", "Streetfood-Markt", "Von Stand zu Stand probieren und teilen.", "Essen & Trinken", ["spring", "summer", "autumn"]),
+  S("gen-museum", "🖼️", "Museum oder Ausstellung", "Jeder sucht sich ein Lieblingsstück und erklärt warum.", "Kultur"),
+  S("gen-concert", "🎸", "Kleines Konzert oder Open Mic", "Unbekannte Band, kleine Bühne, gute Stimmung.", "Kultur"),
+  S("gen-comedy", "😂", "Comedy- oder Poetry-Slam-Abend", "Zusammen lachen verbindet.", "Kultur"),
+  S("gen-library", "📚", "Buchladen-Date", "Jeder sucht ein Buch für den anderen aus, Budget 15 €.", "Kultur"),
+  S("gen-flea", "🧸", "Flohmarkt-Challenge", "Jeder hat 5 € und sucht das schrägste Geschenk.", "Überraschung", ["spring", "summer", "autumn"]),
+  S("gen-sport", "🏸", "Neue Sportart testen", "Badminton, Tischtennis oder Yoga-Probestunde.", "Aktiv"),
+  S("gen-run", "🏃", "Zusammen laufen gehen", "Lockere Runde, danach Frühstück.", "Aktiv", ["spring", "summer", "autumn"]),
+  S("gen-swim", "🏊‍♀️", "Schwimmbad oder Therme", "Ein paar Bahnen und dann ab ins warme Becken.", "Aktiv"),
+  S("gen-trampoline", "🤸", "Trampolinhalle", "Fühlt sich an wie Kindergeburtstag, nur besser.", "Aktiv"),
+  S("gen-lasertag", "🔫", "Lasertag", "Mal gegeneinander, mal im Team.", "Aktiv"),
+  S("gen-bike", "🚴", "Radtour mit Picknick", "Eine Strecke, die ihr noch nicht kennt.", "Draußen", ["spring", "summer", "autumn"]),
+  S("gen-sunrise", "🌄", "Sonnenaufgang", "Früh raus, Kaffee in die Thermoskanne, Aussicht genießen.", "Draußen", ["spring", "summer"]),
+  S("gen-campfire", "🔥", "Lagerfeuer oder Feuerschale", "Stockbrot, Marshmallows, Decke.", "Draußen", ["spring", "summer", "autumn"]),
+  S("gen-geocache", "🧭", "Geocaching", "Mit der App einen Schatz in der Nähe suchen.", "Draußen"),
+  S("gen-zoo", "🦒", "Zoo oder Wildpark", "Jeder sucht sich ein Lieblingstier aus.", "Draußen"),
+  S("gen-lights", "💡", "Lichter-Spaziergang", "Abends durch beleuchtete Straßen oder einen Lichterpark.", "Draußen", ["winter"]),
+  S("gen-fort", "🏕️", "Deckenburg bauen", "Kissen, Lichterkette, Film. Wie früher.", "Gemütlich"),
+  S("gen-puzzle", "🧩", "Puzzle-Abend", "1000 Teile, Tee und gute Musik.", "Gemütlich", ["autumn", "winter"]),
+  S("gen-paint", "🎨", "Zusammen malen", "Leinwand, Acrylfarben, gleiches Motiv. Vergleichen und lachen.", "Gemütlich"),
+  S("gen-photobook", "📷", "Fotoalbum eurer Zeit", "Lieblingsfotos raussuchen und ein kleines Album gestalten.", "Gemütlich"),
+  S("gen-quiz", "❓", "Wie gut kennst du mich?", "Jeder schreibt 10 Fragen über sich, der andere rät.", "Gemütlich"),
+  S("gen-future", "🔮", "Traumreise planen", "Wohin würdet ihr fahren, wenn Geld egal wäre? Dann eine echte Mini-Version planen.", "Gemütlich"),
+  S("gen-plants", "🌱", "Zusammen etwas pflanzen", "Kräuter auf dem Balkon oder eine Zimmerpflanze mit Namen.", "Gemütlich", ["spring", "summer"]),
+  S("gen-massage", "💆", "Massage-Tausch", "20 Minuten für jeden, mit Öl und ruhiger Musik.", "Gemütlich"),
+  S("gen-gift", "🎁", "Mini-Überraschung", "Jeder besorgt heute etwas Kleines unter 5 €, das den anderen freut.", "Überraschung"),
+  S("gen-date-old", "💕", "Erstes Date nachspielen", "Ort, Essen oder Gespräch von damals wiederholen.", "Überraschung"),
+  S("gen-yesday", "✅", "Ja-Abend", "Einer schlägt vor, der andere sagt zu allem Ja (im Rahmen).", "Überraschung"),
 ];
 
 export const ALL = [...LOCAL, ...GENERAL];
@@ -126,10 +166,12 @@ function pickRound(day, coupleId, round, season, seen) {
     local = LOCAL.filter(s => fits(s, season));
     all = ALL.filter(s => fits(s, season));
   }
+  // Mischung: höchstens eine Idee aus der Region, der Rest allgemein.
   const picked = [];
   const firstLocal = shuffle(local, rnd)[0];
   if (firstLocal) picked.push(firstLocal);
-  for (const s of shuffle(all, rnd)) {
+  const general = all.filter(s => !s.local);
+  for (const s of [...shuffle(general, rnd), ...shuffle(all, rnd)]) {
     if (picked.length >= PER_DAY) break;
     if (!picked.includes(s)) picked.push(s);
   }
