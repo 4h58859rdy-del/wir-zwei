@@ -1,5 +1,6 @@
 import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey } from "./suggestions.js";
+import { FIGURES, figureFor } from "./figures.js";
 
 const $app = document.getElementById("app");
 const store = await createStore();
@@ -44,6 +45,17 @@ let errorText = "";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Kleine runde Figur zum Namen, sonst ein Kreis mit Anfangsbuchstaben.
+function avatar(name, cls = "") {
+  const f = figureFor(name);
+  if (f) return `<img class="avatar ${cls}" src="${f.img}" alt="${esc(name)}">`;
+  return `<span class="avatar initial ${cls}">${esc(String(name ?? "?").trim().charAt(0).toUpperCase())}</span>`;
+}
+
+function duo(a, b, cls = "") {
+  return `<span class="duo ${cls}">${avatar(a)}${avatar(b)}</span>`;
+}
 
 function partner() {
   if (!members) return null;
@@ -96,7 +108,9 @@ function renderWelcome() {
   $app.innerHTML = `
     ${banner()}
     <section class="center">
-      <div class="big-emoji">💞</div>
+      <div class="figures">
+        ${FIGURES.map(f => `<button type="button" class="figure" data-name="${esc(f.name)}" aria-label="${esc(f.name)}"><img src="${f.img}" alt=""></button>`).join("")}
+      </div>
       <h1>Wir zwei</h1>
       <p class="muted">Jeden Tag drei Ideen für euch. Ihr stimmt beide ab, und bei einem doppelten Ja habt ihr ein Match.</p>
       <form id="nameForm">
@@ -104,6 +118,10 @@ function renderWelcome() {
         <button class="primary">${pendingJoin ? "Verbinden" : "Los geht's"}</button>
       </form>
     </section>`;
+  $app.querySelectorAll(".figure").forEach(b => b.onclick = () => {
+    $app.querySelectorAll(".figure").forEach(x => x.classList.toggle("picked", x === b));
+    document.getElementById("name").value = b.dataset.name;
+  });
   document.getElementById("nameForm").onsubmit = async (e) => {
     e.preventDefault();
     const name = document.getElementById("name").value.trim();
@@ -137,6 +155,7 @@ function renderPairing() {
   $app.innerHTML = `
     ${banner()}
     <section class="center">
+      ${avatar(me.name, "lg")}
       <h1>Hallo ${esc(me.name)} 👋</h1>
       <p class="muted">Verbinde dich mit deinem Schatz. Du erstellst einen QR-Code, dein Schatz scannt ihn mit der iPhone-Kamera. Das macht ihr nur einmal.</p>
       <button class="primary" id="create">QR-Code erstellen</button>
@@ -192,9 +211,10 @@ function renderToday() {
 
   const partnerLine = (r) => {
     const n = esc(p.name);
-    if (r.theirs === undefined) return `${n} hat noch nicht abgestimmt.`;
-    if (r.mine === undefined) return `${n} hat schon abgestimmt 🤫 Stimm ab, um es zu sehen.`;
-    return r.theirs === 1 ? `${n}: 👍 Bin dabei` : `${n}: 👎 Lieber nicht`;
+    const a = avatar(p.name, "xs");
+    if (r.theirs === undefined) return `${a} ${n} hat noch nicht abgestimmt.`;
+    if (r.mine === undefined) return `${a} ${n} hat schon abgestimmt 🤫 Stimm ab, um es zu sehen.`;
+    return r.theirs === 1 ? `${a} ${n}: 👍 Bin dabei` : `${a} ${n}: 👎 Lieber nicht`;
   };
 
   $app.innerHTML = `
@@ -202,11 +222,13 @@ function renderToday() {
     <header class="top">
       <div>
         <div class="muted small">${new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })}</div>
-        <h1>Heute für ${esc(me.name)} & ${esc(p.name)}</h1>
+        <h1>Heute für euch</h1>
       </div>
+      ${duo(me.name, p.name)}
     </header>
     ${matches.length ? `
       <div class="match-banner">
+        ${duo(me.name, p.name, "on-banner")}
         <strong>🎉 Ihr habt ein Match!</strong>
         <div>${matches.map(m => esc(m.s.title)).join(" · ")}</div>
       </div>` : ""}
@@ -225,7 +247,7 @@ function renderToday() {
           <button class="yes ${r.mine === 1 ? "on" : ""}" data-sid="${r.s.id}" data-v="1">👍 Bin dabei</button>
           <button class="no ${r.mine === 0 ? "on" : ""}" data-sid="${r.s.id}" data-v="0">👎 Lieber nicht</button>
         </div>
-        <div class="muted small">${partnerLine(r)}</div>
+        <div class="muted small partner">${partnerLine(r)}</div>
       </article>`).join("")}
     <p class="muted small center">Morgen gibt's neue Vorschläge.</p>
     ${tabBar()}`;
@@ -250,7 +272,7 @@ function renderShopping() {
       <input id="newItem" placeholder="Was fehlt? z. B. Milch" maxlength="80" autocomplete="off" enterkeyhint="done">
       <button class="primary" aria-label="Hinzufügen">+</button>
     </form>
-    ${sorted.length === 0 ? `<p class="muted center">Der Zettel ist leer. Alles da! 🎉</p>` : ""}
+    ${sorted.length === 0 ? `<div class="empty">${duo(me.name, partner()?.name)}<p class="muted">Der Zettel ist leer. Alles da!</p></div>` : ""}
     <ul class="list">
       ${sorted.map(i => `
         <li class="${i.done ? "done" : ""}">
@@ -258,7 +280,7 @@ function renderShopping() {
             <input type="checkbox" data-id="${esc(i.id)}" ${i.done ? "checked" : ""}>
             <span class="text">${esc(i.text)}</span>
           </label>
-          <span class="muted small by">${esc(i.by)}</span>
+          <span class="by" title="${esc(i.by)}">${avatar(i.by, "xs")}</span>
           <button class="del" data-id="${esc(i.id)}" aria-label="Löschen">✕</button>
         </li>`).join("")}
     </ul>
@@ -312,8 +334,8 @@ function renderSettings() {
     <section>
       <h1>Mehr</h1>
       <div class="card">
-        <div>Ich: <strong>${esc(me.name)}</strong></div>
-        <div>Partner: <strong>${esc(p?.name ?? "noch nicht verbunden")}</strong></div>
+        <div class="who">${avatar(me.name, "sm")} Ich: <strong>${esc(me.name)}</strong></div>
+        <div class="who">${p ? avatar(p.name, "sm") : ""} Partner: <strong>${esc(p?.name ?? "noch nicht verbunden")}</strong></div>
       </div>
       <div class="card">
         <strong>Auf den Home-Bildschirm legen</strong>

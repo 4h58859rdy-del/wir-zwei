@@ -1,8 +1,8 @@
 // Minimaler Service Worker: hält die App-Dateien offline bereit.
 // Die Daten selbst kommen live aus Firebase.
-const CACHE = "wir-zwei-v1";
+const CACHE = "wir-zwei-v2";
 const FILES = ["./", "index.html", "styles.css", "app.js", "store.js", "suggestions.js",
-  "firebase-config.js", "vendor/qrcode.js", "vendor/firebase.js", "icon-180.png", "icon-192.png"];
+  "firebase-config.js", "vendor/qrcode.js", "vendor/firebase.js", "figures.js", "figures/lena.png", "figures/florian.png", "icon-180.png", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
