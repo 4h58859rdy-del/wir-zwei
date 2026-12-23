@@ -6,6 +6,7 @@ import { ING, STYLES, RECIPES, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pi
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
+import { exerciseImage, LICENSE } from "./exercise-images.js";
 import { GOALS, AREAS, LEVELS, TIMES, COUNTS, SPARE, DEFAULT_ANSWERS, buildPlan } from "./trainingquiz.js";
 
 const $app = document.getElementById("app");
@@ -965,6 +966,7 @@ function renderTraining() {
     const el = $app.querySelector(`.kg-input[data-ex="${CSS.escape(name)}"]`);
     el?.classList.add("bump");
   });
+  bindExercisePics();
   document.getElementById("openTrainQuiz").onclick = openTrainQuiz;
   document.getElementById("editPlan").onclick = () => { view = "plan-edit"; render(); window.scrollTo(0, 0); };
   bindTabBar();
@@ -972,15 +974,17 @@ function renderTraining() {
 
 function exerciseList(notes, person) {
   const w = weights[person.id] ?? {};
-  return `<ul class="exercises">${notes.split("\n").map(l => l.trim()).filter(Boolean).map(line => {
+  return `<ul class="exercises with-pics">${notes.split("\n").map(l => l.trim()).filter(Boolean).map(line => {
     const ex = parseExercise(line);
-    if (!hasWeight(ex, w)) return `<li>${esc(line)}</li>`;
+    if (!hasWeight(ex, w)) return `<li>${exercisePic(line)}<div>${esc(line)}</div></li>`;
     const kg = weightFor(ex, w);
     if (!person.mine) {
-      return `<li><span class="ex">${esc(line)}</span><span class="kg">${kg === null ? "" : `${fmtKg(kg)} kg`}</span></li>`;
+      return `<li>${exercisePic(line)}<div><span class="ex">${esc(line)}</span><span class="kg">${kg === null ? "" : `${fmtKg(kg)} kg`}</span></div></li>`;
     }
     return `
       <li class="weighted">
+        ${exercisePic(line)}
+        <div>
         <span class="ex">${esc(line)}</span>
         <span class="kg-row">
           <input class="kg-input" type="text" inputmode="decimal" maxlength="6" data-ex="${esc(ex.name)}"
@@ -988,8 +992,45 @@ function exerciseList(notes, person) {
           <button class="adj" data-ex="${esc(ex.name)}" data-dir="1" title="War zu leicht, nächstes Mal mehr">Zu leicht</button>
           <button class="adj" data-ex="${esc(ex.name)}" data-dir="-1" title="War zu schwer, nächstes Mal weniger">Zu schwer</button>
         </span>
+        </div>
       </li>`;
   }).join("")}</ul>`;
+}
+
+/** Kleines Bild links neben der Übung. Antippen zeigt es groß. */
+function exercisePic(line) {
+  const img = exerciseImage(line);
+  if (!img) return `<span class="ex-pic none"></span>`;
+  return `<button class="ex-pic" data-pic="${esc(line)}" aria-label="Bild zu ${esc(img.title ?? parseExercise(line).name)}">
+    <img src="${img.thumb}" alt="" width="56" height="56" loading="lazy"></button>`;
+}
+
+function bindExercisePics() {
+  $app.querySelectorAll("[data-pic]").forEach(b => b.onclick = () => showExercise(b.dataset.pic));
+}
+
+// Liegt außerhalb von $app, damit ein Update vom anderen Handy das Bild nicht schließt.
+function showExercise(line) {
+  const img = exerciseImage(line);
+  if (!img) return;
+  document.getElementById("exSheet")?.remove();
+  const sheet = document.createElement("dialog");
+  sheet.id = "exSheet";
+  sheet.className = "sheet";
+  const captions = img.files.length > 1 ? ["Start", "Endposition"] : [""];
+  sheet.innerHTML = `
+    <h2 tabindex="-1" autofocus>${esc(img.title ?? parseExercise(line).name)}</h2>
+    <div class="ex-big">${img.files.map((f, i) => `
+      <figure><img src="${f}" alt="${captions[i]}" width="400" height="400">${captions[i] ? `<figcaption class="muted small">${captions[i]}</figcaption>` : ""}</figure>`).join("")}
+    </div>
+    ${img.note ? `<p class="small">${esc(img.note)}</p>` : ""}
+    ${img.source ? `<p class="muted small credit">Zeichnung: <a href="${esc(img.source)}" target="_blank" rel="noopener">${LICENSE.author}</a>, <a href="${LICENSE.url}" target="_blank" rel="noopener">${LICENSE.name}</a>, zugeschnitten</p>` : ""}
+    <button class="primary wide" id="closeSheet">Fertig</button>`;
+  document.body.append(sheet);
+  sheet.onclose = () => sheet.remove();
+  sheet.onclick = (e) => { if (e.target === sheet) sheet.close(); };   // Tippen neben das Blatt
+  sheet.querySelector("#closeSheet").onclick = () => sheet.close();
+  sheet.showModal();
 }
 
 function setWeight(name, kg) {
@@ -1203,13 +1244,14 @@ function renderPlanResult() {
       <div class="card">
         <div class="muted small">${WEEKDAY_LONG[d - 1]}</div>
         <strong>${esc(x.title)}</strong>
-        <ul class="exercises">${x.notes.split("\n").map(l => `<li>${esc(l)}</li>`).join("")}</ul>
+        <ul class="exercises with-pics">${x.notes.split("\n").map(l => `<li>${exercisePic(l)}<div>${esc(l)}</div></li>`).join("")}</ul>
       </div>`).join("")}
     <p class="muted small">${TEMPLATE_NOTE} Nach etwa 8 Wochen lohnt es sich, das Quiz zu wiederholen.</p>
     <button class="primary wide" id="takePlan">Diesen Plan übernehmen</button>
     ${plans[me.memberId] ? `<p class="muted small center">Ersetzt deinen bisherigen Plan.</p>` : ""}
     <button class="ghost" id="changeAnswers">Antworten ändern</button>
     ${tabBar()}`;
+  bindExercisePics();
   document.getElementById("changeAnswers").onclick = () => { view = "plan-quiz"; render(); window.scrollTo(0, 0); };
   document.getElementById("takePlan").onclick = () => {
     const next = { days: plan.days, quiz: trainAnswers };
