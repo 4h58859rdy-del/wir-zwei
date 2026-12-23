@@ -46,3 +46,66 @@ export const TEMPLATES = [
 ];
 
 export const TEMPLATE_NOTE = "Lasst euch die Geräte beim ersten Mal von einem Trainer im Studio einstellen und zeigen.";
+
+// ------------------------------------------------------------------ Gewichte
+//
+// Vorsichtige Startgewichte für Einsteiger an Maschinen (kg). Lieber zu leicht
+// anfangen: Nach dem Training mit „Zu leicht“ / „Zu schwer“ passt die App das
+// Gewicht fürs nächste Mal an. Maschinen sind je nach Hersteller verschieden,
+// deshalb kann jede Person ihr Gewicht auch direkt eintragen.
+export const START_WEIGHTS = {
+  "Beinpresse": 40,
+  "Brustpresse": 15,
+  "Schrägbank-Brustpresse": 10,
+  "Latzug": 20,
+  "Rudern sitzend": 20,
+  "Rudern am Kabel": 15,
+  "Schulterdrücken (Maschine)": 10,
+  "Schulterdrücken": 10,
+  "Beinbeuger": 15,
+  "Beinstrecker": 15,
+  "Seitheben": 2,               // Kurzhantel je Hand
+  "Bizeps-Curls": 5,            // Kurzhantel je Hand
+  "Trizeps am Kabel": 10,
+  "Hip Thrust (Maschine)": 20,
+  "Wadenheben": 20,
+  "Facepulls": 7.5,
+  "Kniebeuge an der Multipresse": 10,   // zusätzlich zur Stange
+  "Abduktoren": 20,
+  "Adduktoren": 20,
+};
+
+// Übungen mit Körpergewicht oder Zeit: kein Gewicht.
+const NO_WEIGHT = /^(aufwärmen|plank|rückenstrecker|ausfallschritte|crunches|klimmzug|yoga|dehnen)|sek\.|min\b|min\.|locker/i;
+
+/** "Beinpresse 3×12" -> { name: "Beinpresse", sets: "3×12" } */
+export function parseExercise(line) {
+  const m = line.match(/^(.*?)\s+(\d+\s*[×x]\s*[\d–-]+(?:\s*\S+)?(?:\s+je Bein)?)\s*$/);
+  return m ? { name: m[1].trim(), sets: m[2] } : { name: line.trim(), sets: "" };
+}
+
+export function hasWeight(ex, weights) {
+  if (weights?.[ex.name] !== undefined) return true;
+  if (START_WEIGHTS[ex.name] !== undefined) return true;
+  return !!ex.sets && !NO_WEIGHT.test(`${ex.name} ${ex.sets}`);
+}
+
+export function weightFor(ex, weights) {
+  return weights?.[ex.name] ?? START_WEIGHTS[ex.name] ?? null;
+}
+
+/** Schrittweite: große Übungen 5 kg, Kurzhanteln 1 kg, sonst 2,5 kg. */
+export function stepFor(name) {
+  if (/beinpresse|hip thrust|wadenheben|kniebeuge/i.test(name)) return 5;
+  if (/seitheben|bizeps/i.test(name)) return 1;
+  return 2.5;
+}
+
+export function adjust(kg, name, direction) {
+  const next = (kg ?? 0) + direction * stepFor(name);
+  return Math.max(0, Math.round(next * 2) / 2);
+}
+
+export function fmtKg(kg) {
+  return kg === null || kg === undefined ? "" : String(kg).replace(".", ",");
+}

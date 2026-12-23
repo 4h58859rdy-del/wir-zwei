@@ -109,6 +109,17 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
+  // Gewichte pro Person: weights/{memberId} = { w: { "Beinpresse": 45, … } }
+  async saveWeights(coupleId, memberId, w) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "weights", memberId), { w });
+  }
+
+  watchWeights(coupleId, cb) {
+    return this.fb.onSnapshot(this.fb.collection(this.db, "couples", coupleId, "weights"),
+      (snap) => cb(Object.fromEntries(snap.docs.map(d => [d.id, d.data().w || {}]))),
+      (err) => console.error(err));
+  }
+
   async setWorkoutDone(coupleId, day, memberId, done) {
     await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "workouts", `${day}_${memberId}`),
       { day, memberId, done });
@@ -155,7 +166,7 @@ class LocalStore {
 
   read() {
     const db = JSON.parse(localStorage.getItem(LKEY) || "{}");
-    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {};
+    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {}; db.weights ??= {};
     return db;
   }
 
@@ -242,6 +253,18 @@ class LocalStore {
 
   watchPlans(coupleId, cb) {
     return this.listen(() => cb(Object.fromEntries(Object.entries(this.read().plans)
+      .filter(([k]) => k.startsWith(coupleId + "/"))
+      .map(([k, v]) => [k.slice(coupleId.length + 1), v]))));
+  }
+
+  async saveWeights(coupleId, memberId, w) {
+    const db = this.read();
+    db.weights[`${coupleId}/${memberId}`] = w;
+    this.write(db);
+  }
+
+  watchWeights(coupleId, cb) {
+    return this.listen(() => cb(Object.fromEntries(Object.entries(this.read().weights)
       .filter(([k]) => k.startsWith(coupleId + "/"))
       .map(([k, v]) => [k.slice(coupleId.length + 1), v]))));
   }

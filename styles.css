@@ -157,3 +157,12 @@ button.wide { width: 100%; margin-top: 12px; }
 .card.day { display: grid; gap: 6px; padding: 12px 14px; margin: 8px 0; }
 .card.day textarea { font: inherit; font-size: 15px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); resize: vertical; }
+.exercises li .kg { color: var(--muted); font-size: 14px; margin-left: 6px; white-space: nowrap; }
+.exercises li .kg::before { content: "· "; }
+.exercises li.weighted { margin: 8px 0; }
+.kg-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+.kg-row input.kg-input { width: 64px; padding: 6px 8px; font: inherit; font-size: 15px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); text-align: right; }
+.kg-input.bump { animation: bump .5s; }
+@keyframes bump { 0% { background: color-mix(in srgb, var(--pink) 30%, transparent); } 100% { background: var(--bg); } }
+button.adj { padding: 5px 10px; font-size: 13px; border-radius: 99px; background: var(--line); color: var(--text); }

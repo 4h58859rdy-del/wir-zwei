@@ -2,7 +2,8 @@ import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { FIGURES, figureFor } from "./figures.js";
 import * as geo from "./location.js";
-import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE } from "./training.js";
+import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE,
+  parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
 
 const $app = document.getElementById("app");
 const store = await createStore();
@@ -45,7 +46,8 @@ let locations = {};            // { memberId: { lat, lng, at } }, grob gerundet
 let sharingLocation = false;   // nur dieses Handy, siehe loadSharing()
 let stopGeo = null;
 let plans = {};                // { memberId: { days: { "1": {title, notes} } } }
-let workouts = [];             // heutige erledigte Trainings
+let workouts = [];
+let weights = {};              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
 let view = "today";           // "today" | "shop" | "settings"
 let today = dayKey();
@@ -433,7 +435,7 @@ function renderTraining() {
             <div class="muted small">${!hasPlan ? "Noch kein Plan eingetragen" : d ? (done ? "✅ Erledigt" : "Steht heute an") : "Ruhetag 😌"}</div>
           </div>
         </div>
-        ${d?.notes ? `<ul class="exercises">${d.notes.split("\n").filter(Boolean).map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}
+        ${d?.notes ? exerciseList(d.notes, x) : ""}
         ${x.mine && d ? `<button class="${done ? "" : "primary"} done-btn" id="toggleDone">${done ? "Doch nicht erledigt" : "✓ Training erledigt"}</button>` : ""}
       </article>`;
   };
@@ -458,6 +460,7 @@ function renderTraining() {
       </div>
     </header>
     ${people.map(personCard).join("")}
+    ${planDay(me.memberId, wd) ? `<p class="muted small">Gewichte sind vorsichtige Startwerte. Nach dem Training einfach „Zu leicht“ oder „Zu schwer“ tippen, dann passt die App sie fürs nächste Mal an.</p>` : ""}
     <h2 class="section">Eure Woche</h2>
     ${week}
     <button class="primary wide" id="editPlan">${plans[me.memberId] ? "Meinen Plan bearbeiten" : "Meinen Plan anlegen"}</button>
@@ -469,8 +472,48 @@ function renderTraining() {
     render();
     store.setWorkoutDone(me.coupleId, today, me.memberId, done).catch(fail);
   });
+  $app.querySelectorAll(".kg-input").forEach(inp => inp.onchange = () => {
+    const v = parseFloat(String(inp.value).replace(",", "."));
+    if (!Number.isNaN(v) && v >= 0) setWeight(inp.dataset.ex, Math.round(v * 2) / 2);
+  });
+  $app.querySelectorAll(".adj").forEach(b => b.onclick = () => {
+    const name = b.dataset.ex;
+    const current = weightFor({ name }, weights[me.memberId]) ?? 0;
+    setWeight(name, adjust(current, name, Number(b.dataset.dir)));
+    render();
+    const el = $app.querySelector(`.kg-input[data-ex="${CSS.escape(name)}"]`);
+    el?.classList.add("bump");
+  });
   document.getElementById("editPlan").onclick = () => { view = "plan-edit"; render(); window.scrollTo(0, 0); };
   bindTabBar();
+}
+
+function exerciseList(notes, person) {
+  const w = weights[person.id] ?? {};
+  return `<ul class="exercises">${notes.split("\n").map(l => l.trim()).filter(Boolean).map(line => {
+    const ex = parseExercise(line);
+    if (!hasWeight(ex, w)) return `<li>${esc(line)}</li>`;
+    const kg = weightFor(ex, w);
+    if (!person.mine) {
+      return `<li><span class="ex">${esc(line)}</span><span class="kg">${kg === null ? "" : `${fmtKg(kg)} kg`}</span></li>`;
+    }
+    return `
+      <li class="weighted">
+        <span class="ex">${esc(line)}</span>
+        <span class="kg-row">
+          <input class="kg-input" type="text" inputmode="decimal" maxlength="6" data-ex="${esc(ex.name)}"
+            value="${fmtKg(kg)}" placeholder="–" aria-label="Gewicht ${esc(ex.name)}"> kg
+          <button class="adj" data-ex="${esc(ex.name)}" data-dir="1" title="War zu leicht, nächstes Mal mehr">Zu leicht</button>
+          <button class="adj" data-ex="${esc(ex.name)}" data-dir="-1" title="War zu schwer, nächstes Mal weniger">Zu schwer</button>
+        </span>
+      </li>`;
+  }).join("")}</ul>`;
+}
+
+function setWeight(name, kg) {
+  const mine = { ...(weights[me.memberId] ?? {}), [name]: kg };
+  weights = { ...weights, [me.memberId]: mine };
+  store.saveWeights(me.coupleId, me.memberId, mine).catch(fail);
 }
 
 function renderPlanEditor(days = plans[me.memberId]?.days ?? {}) {
@@ -631,6 +674,11 @@ function start() {
   }));
   unsub.push(store.watchPlans(me.coupleId, (p) => { plans = p; render(); }));
   unsub.push(store.watchWorkouts(me.coupleId, today, (w) => { workouts = w; render(); }));
+  unsub.push(store.watchWeights(me.coupleId, (w) => {
+    weights = w;
+    // Nicht neu zeichnen, während jemand gerade ein Gewicht eintippt.
+    if (!document.activeElement?.classList?.contains("kg-input")) render();
+  }));
   unsub.push(store.watchLocations(me.coupleId, (locs) => {
     locations = locs;
     render();
