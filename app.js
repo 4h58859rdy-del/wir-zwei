@@ -64,6 +64,7 @@ let prefs = NO_PREFS;          // gelernt aus allen Stimmen vor heute
 let locations = {};            // { memberId: { lat, lng, at } }, grob gerundet
 let sharingLocation = false;   // nur dieses Handy, siehe loadSharing()
 let stopGeo = null;
+let geoMissed = false;         // letzte Ortung hat nicht geklappt
 let plans = {};                // { memberId: { days: { "1": {title, notes} } } }
 let workouts = [];
 let weights = {};
@@ -442,24 +443,34 @@ function distanceWidget(p) {
     return frame("off", 40, "Wie weit seid ihr auseinander?", "Geteilt wird nur ein grober Standort (ca. 1 km).",
       `<button id="shareLoc" class="soft">Entfernung einschalten</button>`);
   }
-  if (!fresh(mine)) return frame("waiting", 40, "Standort wird ermittelt …", "Das dauert meist nur ein paar Sekunden.");
+  if (!fresh(mine)) {
+    return frame("waiting", 40, "Standort wird ermittelt …", geoMissed
+      ? "Das hat gerade nicht geklappt. Der nächste Versuch startet von selbst."
+      : "Das dauert meist nur ein paar Sekunden.");
+  }
   if (!theirs) {
     return frame("waiting", 40, `Warten auf ${esc(p.name)}`, `${esc(p.name)} muss die Entfernung noch einschalten.`);
   }
   const km = geo.distanceKm(mine, theirs);
   const text = geo.formatDistance(km);
   const state = fresh(theirs) ? "" : "stale";
-  const when = `${esc(p.name)}: ${geo.ago(theirs.at)}`;
+  // Bei geschlossener App kann sich ein Standort nicht ändern, deshalb steht das Alter dabei.
+  const when = geo.isLive(theirs)
+    ? `<span class="live">Aktuell</span>`
+    : `Standort von ${esc(p.name)}: ${geo.ago(theirs.at)}`;
   return text
-    ? frame(state, geo.closeness(km), text, `Luftlinie zwischen euch · ${when}`)
+    ? frame(state, geo.closeness(km), text, `Luftlinie · ${when}`)
     : frame(`together ${state}`, 0, state ? "Ihr wart zuletzt zusammen" : "Ihr seid zusammen", when);
 }
 
-/** Zeichnet nur das Widget neu, damit „vor 5 Min.“ stimmt, während die App offen bleibt. */
+/** Zeichnet nur das Widget neu. Der Rest der Seite bleibt, wie er ist, auch beim Tippen. */
 function refreshDistance() {
   const el = document.getElementById("distance");
   if (!el || !partner()) return;
-  el.outerHTML = distanceWidget(partner());
+  const next = document.createElement("template");
+  next.innerHTML = distanceWidget(partner()).trim();
+  if (next.innerHTML === el.outerHTML) return;
+  el.replaceWith(next.content);
   bindDistance();
 }
 
@@ -473,7 +484,7 @@ function locationCard() {
       <span><strong>Entfernung teilen</strong></span>
       <input type="checkbox" id="locToggle" ${sharingLocation ? "checked" : ""}>
     </label>
-    <p class="muted small">Zeigt euch, wie weit ihr voneinander entfernt seid. Jede Person schaltet das auf dem eigenen Handy selbst ein. Gespeichert wird nur eine grobe Position (ca. 1 km genau) und nur der letzte Stand. Beim Ausschalten wird sie gelöscht. Keine Karte, kein Verlauf. Geortet wird nur, solange die App offen ist.</p>
+    <p class="muted small">Zeigt euch, wie weit ihr voneinander entfernt seid. Jede Person schaltet das auf dem eigenen Handy selbst ein. Gespeichert wird nur eine grobe Position (ca. 1 km genau) und nur der letzte Stand. Beim Ausschalten wird sie gelöscht. Keine Karte, kein Verlauf. Solange die App offen ist, aktualisiert sich die Entfernung etwa jede Minute von selbst.</p>
   </div>`;
 }
 
@@ -482,16 +493,24 @@ function loadSharing() { sharingLocation = idStore.getItem(SHARE_KEY) === "on"; 
 
 function startLocation() {
   stopGeo?.();
-  stopGeo = geo.watch(async (loc) => {
-    const old = locations[me.memberId];
-    // Nur schreiben, wenn sich etwas geändert hat oder der Stand älter als 10 Minuten ist.
-    if (old && old.lat === loc.lat && old.lng === loc.lng && Date.now() - old.at < 10 * 60 * 1000) return;
-    locations = { ...locations, [me.memberId]: loc };
-    render();
-    try { await store.setLocation(me.coupleId, me.memberId, loc); } catch (err) { console.error(err); }
-  }, (msg) => {
-    errorText = msg;
-    setSharing(false);
+  stopGeo = geo.poll({
+    onPos: async (loc) => {
+      geoMissed = false;
+      if (!geo.worthSaving(locations[me.memberId], loc)) return;
+      locations = { ...locations, [me.memberId]: loc };
+      refreshDistance();
+      try { await store.setLocation(me.coupleId, me.memberId, loc); } catch (err) { console.error(err); }
+    },
+    onDenied: (msg) => {
+      errorText = msg;
+      setSharing(false);
+    },
+    onMiss: () => {
+      geoMissed = true;
+      refreshDistance();
+    },
+    // Regelmäßig nur, wenn beide teilen. Vorher reicht die eine Ortung beim Öffnen.
+    wanted: () => !locations[me.memberId] || !!locations[partner()?.id],
   });
 }
 
@@ -1504,7 +1523,7 @@ function start() {
   }));
   unsub.push(store.watchLocations(me.coupleId, (locs) => {
     locations = locs;
-    render();
+    refreshDistance();
   }));
   loadSharing();
   if (sharingLocation) startLocation();

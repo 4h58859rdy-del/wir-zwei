@@ -110,6 +110,8 @@ button.shuffle { background: var(--card); color: var(--accent); font-weight: 600
 }
 
 /* Entfernungs-Widget */
+.live { color: #248a3d; font-weight: 600; white-space: nowrap; }
+.live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin: 0 5px 1px 0; }
 .distance { border-radius: 22px; padding: 18px 16px 16px; text-align: center; }
 .distance-track { display: flex; align-items: center; justify-content: center; }
 .distance-track .avatar { width: 52px; height: 52px; }

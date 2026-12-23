@@ -45,17 +45,41 @@ export function closeness(km) {
   return Math.round(Math.min(100, Math.max(12, 12 + 33 * Math.log10(Math.max(1, km)))));
 }
 
-/** Startet die Ortung. onPos bekommt die grobe Position, onError einen Text. */
-export function watch(onPos, onError) {
+export const REFRESH_MS = 60 * 1000;         // so oft wird geortet, solange die App zu sehen ist
+export const HEARTBEAT_MS = 5 * 60 * 1000;   // so oft wird auch ohne Bewegung gespeichert, damit der Stand frisch bleibt
+const LIVE_MS = 7 * 60 * 1000;
+
+/** Hat die andere Person die App gerade offen? Dann kommt ihr Standort laufend nach. */
+export const isLive = (loc) => Date.now() - loc.at < LIVE_MS;
+
+/** Lohnt sich das Speichern? Nur bei neuer (grober) Position oder wenn der letzte Stand alt wird. */
+export function worthSaving(old, loc) {
+  return !old || old.lat !== loc.lat || old.lng !== loc.lng || loc.at - old.at >= HEARTBEAT_MS;
+}
+
+/**
+ * Ortet sofort und danach jede Minute, solange wanted() zutrifft. Einzelne grobe
+ * Ortungen statt Dauer-Ortung: das spart Akku und läuft auf dem iPhone auch nach
+ * dem Zurückkehren in die App zuverlässig weiter.
+ *  onPos(loc): grobe Position, onDenied(text): Ortung nicht erlaubt,
+ *  onMiss(): hat diesmal nicht geklappt, der nächste Versuch folgt von selbst.
+ */
+export function poll({ onPos, onDenied, onMiss, wanted }) {
   if (!("geolocation" in navigator)) {
-    onError("Dieses Gerät unterstützt keine Ortung.");
+    onDenied("Dieses Gerät unterstützt keine Ortung.");
     return () => {};
   }
-  const id = navigator.geolocation.watchPosition(
-    (pos) => onPos(coarse(pos)),
-    (err) => onError(err.code === 1
-      ? "Ortung nicht erlaubt. In den iPhone-Einstellungen › Datenschutz › Ortungsdienste › Safari-Websites erlauben."
-      : "Standort konnte gerade nicht ermittelt werden."),
-    { enableHighAccuracy: false, maximumAge: 5 * 60 * 1000, timeout: 20000 });
-  return () => navigator.geolocation.clearWatch(id);
+  let stopped = false;
+  const once = () => navigator.geolocation.getCurrentPosition(
+    (pos) => { if (!stopped) onPos(coarse(pos)); },
+    (err) => {
+      if (stopped) return;
+      if (err.code === 1) {
+        onDenied("Ortung nicht erlaubt. In den iPhone-Einstellungen › Datenschutz › Ortungsdienste › Safari-Websites erlauben.");
+      } else onMiss();
+    },
+    { enableHighAccuracy: false, maximumAge: 30 * 1000, timeout: 20 * 1000 });
+  once();
+  const timer = setInterval(() => { if (wanted()) once(); }, REFRESH_MS);
+  return () => { stopped = true; clearInterval(timer); };
 }
