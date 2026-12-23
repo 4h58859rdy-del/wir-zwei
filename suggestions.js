@@ -1,5 +1,6 @@
 // Vorschlagskatalog. Version 1: feste Liste, KI-Vorschläge kommen später.
 // season: leer = ganzjährig. local: aus der Region Wermelskirchen / Remscheid.
+// period: nur in diesem Zeitraum im Jahr, "MM-TT" bis "MM-TT" (statt season).
 
 const S = (id, emoji, title, detail, category, seasons = [], local = false) =>
   ({ id, emoji, title, detail, category, seasons, local });
@@ -31,8 +32,9 @@ export const LOCAL = [
     "Spielplan checken und spontan Karten für ein Stück oder Konzert holen.", "Kultur", [], true),
   S("loc-streifzug", "🥾", "Einen Bergischen Streifzug wandern",
     "Einer der ausgeschilderten Themen-Wanderwege rund um Wermelskirchen.", "Aktiv", ["spring", "summer", "autumn"], true),
-  S("loc-weihnachtsmarkt", "🎄", "Weihnachtsmarkt in der Region",
-    "Glühwein, Reibekuchen und Lichter, z. B. in Lennep, Wermelskirchen oder auf Schloss Burg.", "Essen & Trinken", ["winter"], true),
+  { ...S("loc-weihnachtsmarkt", "🎄", "Weihnachtsmarkt in der Region",
+    "Glühwein, Reibekuchen und Lichter, z. B. in Lennep, Wermelskirchen oder auf Schloss Burg.", "Essen & Trinken", [], true),
+    period: ["11-27", "12-23"] },   // frühester 1. Advent bis zum Tag vor Heiligabend
 ];
 
 export const GENERAL = [
@@ -109,7 +111,13 @@ export function seasonOf(date) {
   return "winter";
 }
 
-const fits = (s, season) => s.seasons.length === 0 || s.seasons.includes(season);
+function fits(s, date) {
+  if (s.period) {
+    const md = dayKey(date).slice(5);
+    return md >= s.period[0] && md <= s.period[1];
+  }
+  return s.seasons.length === 0 || s.seasons.includes(seasonOf(date));
+}
 
 // Stabiler Hash + Zufallsgenerator, damit beide Handys dieselben Vorschläge berechnen.
 function fnv1a(str) {
@@ -147,25 +155,24 @@ function shuffle(list, rnd) {
  * kommen erst wieder, wenn der Vorrat aufgebraucht ist.
  */
 export function suggestionsFor(day, coupleId, round = 0, date = new Date(), prefs = NO_PREFS) {
-  const season = seasonOf(date);
   const seen = new Set();
   let picked = [];
   for (let r = 0; r <= round; r++) {
-    picked = pickRound(day, coupleId, r, season, seen, prefs);
+    picked = pickRound(day, coupleId, r, date, seen, prefs);
     picked.forEach(s => seen.add(s.id));
   }
   return picked;
 }
 
-function pickRound(day, coupleId, round, season, seen, prefs) {
+function pickRound(day, coupleId, round, date, seen, prefs) {
   const w = (s) => weightOf(s, prefs);
   const rnd = mulberry32(fnv1a(round === 0 ? `${coupleId}|${day}` : `${coupleId}|${day}|${round}`));
-  let local = LOCAL.filter(s => fits(s, season) && !seen.has(s.id));
-  let all = ALL.filter(s => fits(s, season) && !seen.has(s.id));
+  let local = LOCAL.filter(s => fits(s, date) && !seen.has(s.id));
+  let all = ALL.filter(s => fits(s, date) && !seen.has(s.id));
   if (all.length < PER_DAY) {             // Vorrat leer: wieder von vorn
     seen.clear();
-    local = LOCAL.filter(s => fits(s, season));
-    all = ALL.filter(s => fits(s, season));
+    local = LOCAL.filter(s => fits(s, date));
+    all = ALL.filter(s => fits(s, date));
   }
   // Mischung: höchstens eine Idee aus der Region, der Rest allgemein.
   const picked = [];
