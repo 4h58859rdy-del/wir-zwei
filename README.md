@@ -9,6 +9,7 @@ Eine Web-App, die ihr auf beiden iPhones wie eine normale App auf den Home-Bilds
 - **Abstimmen** mit 👍 / 👎. Die Stimme des anderen wird erst sichtbar, wenn du selbst abgestimmt hast. Doppeltes Ja = **Match** 🎉.
 - **Lernt eure Vorlieben:** Aus euren bisherigen Stimmen merkt sich die App, welche Arten von Unternehmungen ihr mögt (z. B. Gemütlich, Aktiv, Kultur), und schlägt davon mehr vor. Gemeinsam abgelehnte Ideen kommen kaum noch, Matches dürfen wiederkommen. Etwas Zufall bleibt immer. Die Übersicht steht im Tab *Mehr* unter „Das mögt ihr“.
 - **Neu mischen:** Gefallen die drei nicht, gibt's per Knopf drei neue, für beide gleich.
+- **Entfernung zwischen euch:** freiwillig, jede Person schaltet es auf dem eigenen Handy ein (Tab *Mehr*). Gespeichert wird nur eine grobe Position (ca. 1 km) und nur der letzte Stand, beim Ausschalten wird sie gelöscht. Keine Karte, kein Verlauf, Ortung nur solange die App offen ist.
 - **Gemeinsamer Einkaufszettel:** hinzufügen, abhaken, löschen. Änderungen erscheinen sofort auf dem anderen Handy.
 - Live-Synchronisierung, Dunkelmodus, funktioniert offline (zeigt dann den letzten Stand).
 

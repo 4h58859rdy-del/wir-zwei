@@ -24,6 +24,15 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Standort: nur grob gerundet, nur der letzte Stand, löschbar.
+      match /locations/{memberId} {
+        allow read, delete: if true;
+        allow create, update: if request.resource.data.lat is number
+                              && request.resource.data.lng is number
+                              && request.resource.data.at is number
+                              && request.resource.data.keys().hasOnly(["lat", "lng", "at"]);
+      }
+
       match /items/{itemId} {
         allow read, delete: if true;
         allow create, update: if request.resource.data.text is string

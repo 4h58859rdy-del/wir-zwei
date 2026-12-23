@@ -133,3 +133,7 @@ button.shuffle { color: var(--pink); font-weight: 600; margin-top: 4px; }
 .taste .bar span { display: block; height: 100%; border-radius: 99px; }
 .taste .pos { background: var(--pink); }
 .taste .neg { background: #a99aa1; }
+.distance { margin: -4px 0 8px; font-size: 15px; }
+button.distance.off { background: transparent; padding: 0; color: var(--pink); font-size: 15px; }
+.switch-row { display: flex; justify-content: space-between; align-items: center; }
+.switch-row input { width: 24px; height: 24px; accent-color: var(--pink); }

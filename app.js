@@ -1,6 +1,7 @@
 import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { FIGURES, figureFor } from "./figures.js";
+import * as geo from "./location.js";
 
 const $app = document.getElementById("app");
 const store = await createStore();
@@ -39,6 +40,9 @@ let members = null;           // { memberId: name } oder null
 let votes = [];
 let items = [];
 let prefs = NO_PREFS;          // gelernt aus allen Stimmen vor heute
+let locations = {};            // { memberId: { lat, lng, at } }, grob gerundet
+let sharingLocation = false;   // nur dieses Handy, siehe loadSharing()
+let stopGeo = null;
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
 let view = "today";           // "today" | "shop" | "settings"
 let today = dayKey();
@@ -228,6 +232,7 @@ function renderToday() {
       </div>
       ${duo(me.name, p.name)}
     </header>
+    ${distanceLine(p)}
     ${matches.length ? `
       <div class="match-banner">
         ${duo(me.name, p.name, "on-banner")}
@@ -258,6 +263,7 @@ function renderToday() {
   $app.querySelectorAll(".votes button").forEach(b => b.onclick = () =>
     vote(b.dataset.sid, Number(b.dataset.v)));
   document.getElementById("reshuffle").onclick = reshuffle;
+  document.getElementById("shareLoc")?.addEventListener("click", () => setSharing(true));
   bindTabBar();
 }
 
@@ -331,6 +337,66 @@ function fail(err) {
   render();
 }
 
+function distanceLine(p) {
+  const mine = locations[me.memberId];
+  const theirs = locations[p.id];
+  const fresh = (l) => l && Date.now() - l.at < geo.MAX_AGE_MS;
+  if (!sharingLocation) {
+    return `<button class="distance off" id="shareLoc">📍 Entfernung zwischen euch anzeigen</button>`;
+  }
+  if (!fresh(mine)) return `<div class="distance muted">📍 Dein Standort wird ermittelt …</div>`;
+  if (!theirs) return `<div class="distance muted">📍 Sobald ${esc(p.name)} die Entfernung auch einschaltet, seht ihr sie hier.</div>`;
+  const text = geo.formatDistance(geo.distanceKm(mine, theirs));
+  const when = fresh(theirs) ? "" : ` <span class="muted small">(${esc(p.name)}: ${geo.ago(theirs.at)})</span>`;
+  return text
+    ? `<div class="distance">💞 ${text} zwischen euch${when}</div>`
+    : `<div class="distance">🥰 Ihr seid gerade zusammen${when}</div>`;
+}
+
+function locationCard() {
+  return `<div class="card">
+    <label class="switch-row">
+      <span><strong>Entfernung teilen</strong></span>
+      <input type="checkbox" id="locToggle" ${sharingLocation ? "checked" : ""}>
+    </label>
+    <p class="muted small">Zeigt euch, wie weit ihr voneinander entfernt seid. Jede Person schaltet das auf dem eigenen Handy selbst ein. Gespeichert wird nur eine grobe Position (ca. 1 km genau) und nur der letzte Stand. Beim Ausschalten wird sie gelöscht. Keine Karte, kein Verlauf. Geortet wird nur, solange die App offen ist.</p>
+  </div>`;
+}
+
+const SHARE_KEY = "paar-share-location";
+function loadSharing() { sharingLocation = idStore.getItem(SHARE_KEY) === "on"; }
+
+function startLocation() {
+  stopGeo?.();
+  stopGeo = geo.watch(async (loc) => {
+    const old = locations[me.memberId];
+    // Nur schreiben, wenn sich etwas geändert hat oder der Stand älter als 10 Minuten ist.
+    if (old && old.lat === loc.lat && old.lng === loc.lng && Date.now() - old.at < 10 * 60 * 1000) return;
+    locations = { ...locations, [me.memberId]: loc };
+    render();
+    try { await store.setLocation(me.coupleId, me.memberId, loc); } catch (err) { console.error(err); }
+  }, (msg) => {
+    errorText = msg;
+    setSharing(false);
+  });
+}
+
+async function setSharing(on) {
+  sharingLocation = on;
+  idStore.setItem(SHARE_KEY, on ? "on" : "off");
+  if (on) {
+    errorText = "";
+    startLocation();
+  } else {
+    stopGeo?.();
+    stopGeo = null;
+    const { [me.memberId]: _, ...rest } = locations;
+    locations = rest;
+    try { await store.setLocation(me.coupleId, me.memberId, null); } catch (err) { console.error(err); }
+  }
+  render();
+}
+
 function tasteCard() {
   const entries = Object.entries(prefs.catScore ?? {}).sort((a, b) => b[1] - a[1]);
   if (!entries.length) {
@@ -359,6 +425,7 @@ function renderSettings() {
         <div class="who">${avatar(me.name, "sm")} Ich: <strong>${esc(me.name)}</strong></div>
         <div class="who">${p ? avatar(p.name, "sm") : ""} Partner: <strong>${esc(p?.name ?? "noch nicht verbunden")}</strong></div>
       </div>
+      ${locationCard()}
       ${tasteCard()}
       <div class="card">
         <strong>Auf den Home-Bildschirm legen</strong>
@@ -368,8 +435,10 @@ function renderSettings() {
     </section>
     ${tabBar()}`;
   bindTabBar();
+  document.getElementById("locToggle").onchange = (e) => setSharing(e.target.checked);
   document.getElementById("unpair").onclick = () => {
     if (!confirm("Wirklich trennen? Ihr müsst euch danach neu verbinden.")) return;
+    if (sharingLocation) setSharing(false);
     stop();
     me = { name: me.name, memberId: me.memberId };
     idStore.setItem(KEY, JSON.stringify(me));
@@ -413,6 +482,8 @@ async function reshuffle() {
 function stop() {
   unsub.forEach(u => u());
   unsub = [];
+  stopGeo?.();
+  stopGeo = null;
 }
 
 function start() {
@@ -432,6 +503,12 @@ function start() {
     prefs = learnPreferences(list);
     render();
   }));
+  unsub.push(store.watchLocations(me.coupleId, (locs) => {
+    locations = locs;
+    render();
+  }));
+  loadSharing();
+  if (sharingLocation) startLocation();
   unsub.push(store.watchItems(me.coupleId, (list) => {
     items = list;
     render();
@@ -440,7 +517,14 @@ function start() {
 
 // Neuer Tag, während die App offen ist? Beim Zurückkehren neu laden.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && me.coupleId && dayKey() !== today) start();
+  if (!me.coupleId) return;
+  if (document.visibilityState === "visible") {
+    if (dayKey() !== today) start();
+    else if (sharingLocation && !stopGeo) startLocation();
+  } else {
+    stopGeo?.();          // im Hintergrund nicht orten
+    stopGeo = null;
+  }
 });
 
 // ------------------------------------------------------------------ Start

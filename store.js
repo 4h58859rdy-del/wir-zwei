@@ -84,6 +84,19 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
+  // Standort (grob, nur der letzte Stand pro Person)
+  async setLocation(coupleId, memberId, loc) {
+    const ref = this.fb.doc(this.db, "couples", coupleId, "locations", memberId);
+    if (loc) await this.fb.setDoc(ref, loc);
+    else await this.fb.deleteDoc(ref);
+  }
+
+  watchLocations(coupleId, cb) {
+    return this.fb.onSnapshot(this.fb.collection(this.db, "couples", coupleId, "locations"),
+      (snap) => cb(Object.fromEntries(snap.docs.map(d => [d.id, d.data()]))),
+      (err) => console.error(err));
+  }
+
   // Einkaufszettel
   async addItem(coupleId, item) {
     await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "items", item.id), item);
@@ -118,7 +131,7 @@ class LocalStore {
 
   read() {
     const db = JSON.parse(localStorage.getItem(LKEY) || "{}");
-    db.couples ??= {}; db.votes ??= {}; db.items ??= {};
+    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {};
     return db;
   }
 
@@ -182,6 +195,19 @@ class LocalStore {
         .filter(([k, v]) => k.startsWith(coupleId + "/") && v.day === day)
         .map(([, v]) => v));
     });
+  }
+
+  async setLocation(coupleId, memberId, loc) {
+    const db = this.read();
+    const key = `${coupleId}/${memberId}`;
+    if (loc) db.locations[key] = loc; else delete db.locations[key];
+    this.write(db);
+  }
+
+  watchLocations(coupleId, cb) {
+    return this.listen(() => cb(Object.fromEntries(Object.entries(this.read().locations)
+      .filter(([k]) => k.startsWith(coupleId + "/"))
+      .map(([k, v]) => [k.slice(coupleId.length + 1), v]))));
   }
 
   watchHistory(coupleId, beforeDay, cb) {
