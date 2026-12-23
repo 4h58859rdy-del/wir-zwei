@@ -193,3 +193,7 @@ button.adj { padding: 5px 10px; font-size: 13px; border-radius: 99px; background
   background: var(--card); color: var(--text); -webkit-appearance: none; appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
+
+/* Kein Doppeltipp-Zoom auf dem iPhone, und kein Auto-Zoom beim Tippen in Felder (iOS zoomt unter 16px) */
+html, body, button, a, input, select, textarea, label { touch-action: manipulation; }
+input, select, textarea, .kg-row input.kg-input, .card.day textarea { font-size: 16px; }

@@ -532,7 +532,7 @@ function renderQuiz() {
     <form id="quizForm">
       <div class="card">
         <strong>So geht's</strong>
-        <p class="muted small">Tippe einmal = 👎 mag ich nicht, zweimal = 👍 mag ich sehr, dreimal = egal. Alles ohne Markierung ist okay.</p>
+        <p class="muted small">Tippe einmal = 👍 mag ich sehr, zweimal = 👎 mag ich nicht, dreimal = egal. Alles ohne Markierung ist okay.</p>
       </div>
       <div class="card">
         <strong>Wie isst du?</strong>
@@ -561,7 +561,7 @@ function renderQuiz() {
     ${tabBar()}`;
 
   $app.querySelectorAll(".chip").forEach(c => c.onclick = () => {
-    const next = { "": "dislike", dislike: "like", like: "" }[c.classList.contains("like") ? "like" : c.classList.contains("dislike") ? "dislike" : ""];
+    const next = { "": "like", like: "dislike", dislike: "" }[c.classList.contains("like") ? "like" : c.classList.contains("dislike") ? "dislike" : ""];
     c.classList.remove("like", "dislike");
     if (next) c.classList.add(next);
     c.textContent = `${label[next]} ${ING[c.dataset.k].name.replace(/ \(.*\)/, "")}`.trim();
