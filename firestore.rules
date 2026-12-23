@@ -33,6 +33,21 @@ service cloud.firestore {
                               && request.resource.data.keys().hasOnly(["lat", "lng", "at"]);
       }
 
+      // Trainingspläne und erledigte Trainings
+      match /plans/{memberId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.days is map
+                              && request.resource.data.days.size() <= 7;
+        allow delete: if false;
+      }
+
+      match /workouts/{workoutId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.done is bool
+                              && request.resource.data.day is string;
+        allow delete: if false;
+      }
+
       match /items/{itemId} {
         allow read, delete: if true;
         allow create, update: if request.resource.data.text is string

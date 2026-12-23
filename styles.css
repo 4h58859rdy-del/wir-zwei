@@ -137,3 +137,23 @@ button.shuffle { color: var(--pink); font-weight: 600; margin-top: 4px; }
 button.distance.off { background: transparent; padding: 0; color: var(--pink); font-size: 15px; }
 .switch-row { display: flex; justify-content: space-between; align-items: center; }
 .switch-row input { width: 24px; height: 24px; accent-color: var(--pink); }
+
+/* Training */
+.tabbar button { max-width: 110px; }
+h2.section { margin: 20px 0 4px; font-size: 17px; }
+.card.training.is-done { border-color: var(--green); }
+.card.training .card-head { align-items: center; }
+.exercises { margin: 10px 0 4px; padding-left: 20px; font-size: 15px; }
+.exercises li { margin: 3px 0; }
+.done-btn { width: 100%; margin-top: 8px; }
+.week table { width: 100%; border-collapse: collapse; text-align: center; font-size: 15px; }
+.week th { font-weight: 600; color: var(--muted); padding: 4px 0; }
+.week td { padding: 6px 0; }
+.week .today { background: color-mix(in srgb, var(--pink) 12%, transparent); }
+.week th.today { color: var(--pink); border-radius: 8px 8px 0 0; }
+button.wide { width: 100%; margin-top: 12px; }
+.templates { display: grid; gap: 8px; margin-top: 8px; }
+.template { text-align: left; display: flex; flex-direction: column; gap: 2px; background: var(--bg); border: 1px solid var(--line); }
+.card.day { display: grid; gap: 6px; padding: 12px 14px; margin: 8px 0; }
+.card.day textarea { font: inherit; font-size: 15px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); resize: vertical; }

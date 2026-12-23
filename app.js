@@ -2,6 +2,7 @@ import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { FIGURES, figureFor } from "./figures.js";
 import * as geo from "./location.js";
+import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE } from "./training.js";
 
 const $app = document.getElementById("app");
 const store = await createStore();
@@ -43,6 +44,8 @@ let prefs = NO_PREFS;          // gelernt aus allen Stimmen vor heute
 let locations = {};            // { memberId: { lat, lng, at } }, grob gerundet
 let sharingLocation = false;   // nur dieses Handy, siehe loadSharing()
 let stopGeo = null;
+let plans = {};                // { memberId: { days: { "1": {title, notes} } } }
+let workouts = [];             // heutige erledigte Trainings
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
 let view = "today";           // "today" | "shop" | "settings"
 let today = dayKey();
@@ -81,6 +84,12 @@ function render() {
   if (!partner()) return renderWaiting();
   if (view === "settings") return renderSettings();
   if (view === "shop") return renderShopping();
+  if (view === "training") return renderTraining();
+  if (view === "plan-edit") {
+    // Editor nicht neu zeichnen, während getippt wird.
+    if (!document.getElementById("planForm")) renderPlanEditor();
+    return;
+  }
   renderToday();
 }
 
@@ -90,6 +99,7 @@ function tabBar() {
     <nav class="tabbar">
       <button data-view="today" class="${view === "today" ? "on" : ""}">💡<span>Heute</span></button>
       <button data-view="shop" class="${view === "shop" ? "on" : ""}">🛒<span>Einkauf${open ? ` (${open})` : ""}</span></button>
+      <button data-view="training" class="${view === "training" || view === "plan-edit" ? "on" : ""}">🏋️<span>Training</span></button>
       <button data-view="settings" class="${view === "settings" ? "on" : ""}">⚙️<span>Mehr</span></button>
     </nav>`;
 }
@@ -397,6 +407,122 @@ async function setSharing(on) {
   render();
 }
 
+// ------------------------------------------------------------------ Training
+
+function planDay(memberId, wd) {
+  const d = plans[memberId]?.days?.[wd];
+  return d && (d.title || d.notes) ? d : null;
+}
+
+function renderTraining() {
+  const p = partner();
+  const wd = isoWeekday();
+  const people = [{ id: me.memberId, name: me.name, mine: true }, { id: p.id, name: p.name, mine: false }];
+  const doneBy = (id) => workouts.some(w => w.memberId === id && w.done);
+
+  const personCard = (x) => {
+    const d = planDay(x.id, wd);
+    const done = doneBy(x.id);
+    const hasPlan = !!plans[x.id];
+    return `
+      <article class="card training ${done ? "is-done" : ""}">
+        <div class="card-head">
+          ${avatar(x.name, "sm")}
+          <div>
+            <h2>${esc(x.name)}${d ? `: ${esc(d.title || "Training")}` : ""}</h2>
+            <div class="muted small">${!hasPlan ? "Noch kein Plan eingetragen" : d ? (done ? "✅ Erledigt" : "Steht heute an") : "Ruhetag 😌"}</div>
+          </div>
+        </div>
+        ${d?.notes ? `<ul class="exercises">${d.notes.split("\n").filter(Boolean).map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}
+        ${x.mine && d ? `<button class="${done ? "" : "primary"} done-btn" id="toggleDone">${done ? "Doch nicht erledigt" : "✓ Training erledigt"}</button>` : ""}
+      </article>`;
+  };
+
+  const week = `
+    <div class="card week">
+      <table>
+        <tr><th></th>${WEEKDAYS.map((w, i) => `<th class="${i + 1 === wd ? "today" : ""}">${w}</th>`).join("")}</tr>
+        ${people.map(x => `<tr><td>${avatar(x.name, "xs")}</td>${WEEKDAYS.map((_, i) => {
+          const d = planDay(x.id, i + 1);
+          return `<td class="${i + 1 === wd ? "today" : ""}" title="${esc(d?.title ?? "")}">${d ? "🏋️" : "·"}</td>`;
+        }).join("")}</tr>`).join("")}
+      </table>
+    </div>`;
+
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top">
+      <div>
+        <div class="muted small">${WEEKDAY_LONG[wd - 1]}</div>
+        <h1>Training heute</h1>
+      </div>
+    </header>
+    ${people.map(personCard).join("")}
+    <h2 class="section">Eure Woche</h2>
+    ${week}
+    <button class="primary wide" id="editPlan">${plans[me.memberId] ? "Meinen Plan bearbeiten" : "Meinen Plan anlegen"}</button>
+    ${tabBar()}`;
+
+  document.getElementById("toggleDone")?.addEventListener("click", async () => {
+    const done = !doneBy(me.memberId);
+    workouts = [...workouts.filter(w => w.memberId !== me.memberId), { day: today, memberId: me.memberId, done }];
+    render();
+    store.setWorkoutDone(me.coupleId, today, me.memberId, done).catch(fail);
+  });
+  document.getElementById("editPlan").onclick = () => { view = "plan-edit"; render(); window.scrollTo(0, 0); };
+  bindTabBar();
+}
+
+function renderPlanEditor(days = plans[me.memberId]?.days ?? {}) {
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Mein Plan</h1></header>
+    <div class="card">
+      <strong>Einsteigerplan übernehmen</strong>
+      <p class="muted small">Füllt die Tage unten aus. Danach kannst du alles anpassen. ${TEMPLATE_NOTE}</p>
+      <div class="templates">
+        ${TEMPLATES.map(t => `<button type="button" class="template" data-id="${t.id}"><b>${esc(t.name)}</b><span class="muted small">${esc(t.info)}</span></button>`).join("")}
+      </div>
+    </div>
+    <form id="planForm">
+      ${WEEKDAY_LONG.map((name, i) => {
+        const d = days[i + 1] ?? {};
+        return `
+          <div class="card day">
+            <label class="muted small">${name}</label>
+            <input name="t${i + 1}" placeholder="Ruhetag" value="${esc(d.title ?? "")}" maxlength="40">
+            <textarea name="n${i + 1}" rows="${d.notes ? Math.min(8, d.notes.split("\n").length + 1) : 2}" placeholder="Übungen, eine pro Zeile (z. B. Beinpresse 3×12)" maxlength="1000">${esc(d.notes ?? "")}</textarea>
+          </div>`;
+      }).join("")}
+      <button class="primary wide">Speichern</button>
+      <button type="button" class="ghost" id="cancelPlan">Abbrechen</button>
+    </form>
+    ${tabBar()}`;
+
+  $app.querySelectorAll(".template").forEach(b => b.onclick = () => {
+    const t = TEMPLATES.find(x => x.id === b.dataset.id);
+    renderPlanEditor(t.days);
+  });
+  document.getElementById("cancelPlan").onclick = () => { view = "training"; render(); };
+  document.getElementById("planForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const out = {};
+    for (let i = 1; i <= 7; i++) {
+      const title = String(f.get(`t${i}`) ?? "").trim();
+      const notes = String(f.get(`n${i}`) ?? "").trim();
+      if (title || notes) out[i] = { title, notes };
+    }
+    const plan = { days: out };
+    plans = { ...plans, [me.memberId]: plan };
+    view = "training";
+    render();
+    window.scrollTo(0, 0);
+    store.savePlan(me.coupleId, me.memberId, plan).catch(fail);
+  };
+  bindTabBar();
+}
+
 function tasteCard() {
   const entries = Object.entries(prefs.catScore ?? {}).sort((a, b) => b[1] - a[1]);
   if (!entries.length) {
@@ -503,6 +629,8 @@ function start() {
     prefs = learnPreferences(list);
     render();
   }));
+  unsub.push(store.watchPlans(me.coupleId, (p) => { plans = p; render(); }));
+  unsub.push(store.watchWorkouts(me.coupleId, today, (w) => { workouts = w; render(); }));
   unsub.push(store.watchLocations(me.coupleId, (locs) => {
     locations = locs;
     render();

@@ -97,6 +97,30 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
+  // Trainingspläne: plans/{memberId} = { days: { "1": {title, notes}, … "7": … } }
+  //                 workouts/{day_memberId} = { day, memberId, done }
+  async savePlan(coupleId, memberId, plan) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "plans", memberId), plan);
+  }
+
+  watchPlans(coupleId, cb) {
+    return this.fb.onSnapshot(this.fb.collection(this.db, "couples", coupleId, "plans"),
+      (snap) => cb(Object.fromEntries(snap.docs.map(d => [d.id, d.data()]))),
+      (err) => console.error(err));
+  }
+
+  async setWorkoutDone(coupleId, day, memberId, done) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "workouts", `${day}_${memberId}`),
+      { day, memberId, done });
+  }
+
+  watchWorkouts(coupleId, day, cb) {
+    const q = this.fb.query(this.fb.collection(this.db, "couples", coupleId, "workouts"),
+      this.fb.where("day", "==", day));
+    return this.fb.onSnapshot(q, (snap) => cb(snap.docs.map(d => d.data())),
+      (err) => console.error(err));
+  }
+
   // Einkaufszettel
   async addItem(coupleId, item) {
     await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "items", item.id), item);
@@ -131,7 +155,7 @@ class LocalStore {
 
   read() {
     const db = JSON.parse(localStorage.getItem(LKEY) || "{}");
-    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {};
+    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {};
     return db;
   }
 
@@ -208,6 +232,29 @@ class LocalStore {
     return this.listen(() => cb(Object.fromEntries(Object.entries(this.read().locations)
       .filter(([k]) => k.startsWith(coupleId + "/"))
       .map(([k, v]) => [k.slice(coupleId.length + 1), v]))));
+  }
+
+  async savePlan(coupleId, memberId, plan) {
+    const db = this.read();
+    db.plans[`${coupleId}/${memberId}`] = plan;
+    this.write(db);
+  }
+
+  watchPlans(coupleId, cb) {
+    return this.listen(() => cb(Object.fromEntries(Object.entries(this.read().plans)
+      .filter(([k]) => k.startsWith(coupleId + "/"))
+      .map(([k, v]) => [k.slice(coupleId.length + 1), v]))));
+  }
+
+  async setWorkoutDone(coupleId, day, memberId, done) {
+    const db = this.read();
+    db.workouts[`${coupleId}/${day}_${memberId}`] = { day, memberId, done };
+    this.write(db);
+  }
+
+  watchWorkouts(coupleId, day, cb) {
+    return this.listen(() => cb(Object.entries(this.read().workouts)
+      .filter(([k, v]) => k.startsWith(coupleId + "/") && v.day === day).map(([, v]) => v)));
   }
 
   watchHistory(coupleId, beforeDay, cb) {
