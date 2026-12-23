@@ -135,7 +135,7 @@ export const GUIDE = [
       ${block("get", "Inhalte von " + token("URL") + " abrufen", `
         ${option("Methode", "POST", 1)}${option("Header", "›")}${option("Haupttext anfordern", "Datei", 2)}${option("Datei", token("Text"), 3)}`, more(true))}`),
     steps: [
-      "Tippe neben <b>Methode</b> auf GET und wähle <b>POST</b>.",
+      "Tippe neben <b>Methode</b> auf GET und wähle <b>POST</b>. Achtung: PATCH sieht ähnlich aus, damit klappt es nicht.",
       "Jetzt erscheint <b>Haupttext anfordern</b>. Tippe daneben auf JSON und wähle <b>Datei</b>.",
       "Tippe neben <b>Datei</b> auf die blasse Stelle und dann auf das blaue Feld unter dem Baustein <b>Text</b>.",
     ],
@@ -162,5 +162,6 @@ export const GUIDE = [
       "Fragt dein iPhone nach der Verbindung, tippe auf <b>Immer erlauben</b>.",
       `Komm hierher zurück. Steht unten ein grünes Häkchen, sag ab jetzt einfach: <b>„Hey Siri, ${SHORTCUT_NAME}“</b>`,
     ],
+    tip: "Erscheint eine Fehlermeldung, schau zuerst in Schritt 9 nach: Bei „Methode“ muss POST stehen, nicht PATCH. Schick die Meldung niemandem, darin steht der Schlüssel zu euren Daten.",
   },
 ];
