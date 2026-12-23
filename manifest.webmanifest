@@ -2,8 +2,8 @@
   "name": "Wir zwei",
   "short_name": "Wir zwei",
   "display": "standalone",
-  "background_color": "#fff7f9",
-  "theme_color": "#e8457a",
+  "background_color": "#f2f2f7",
+  "theme_color": "#f2f2f7",
   "lang": "de",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },

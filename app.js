@@ -108,15 +108,26 @@ function render() {
   renderToday();
 }
 
+// Tab-Symbole im Stil der iOS-Systemsymbole (Linien, 24px).
+const svg = (d) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  today: svg('<path d="M12 3.2c-3.4 0-6 2.6-6 5.9 0 2.2 1.2 3.7 2.3 4.8.7.7 1.2 1.5 1.2 2.4v.7h5v-.7c0-.9.5-1.7 1.2-2.4 1.1-1.1 2.3-2.6 2.3-4.8 0-3.3-2.6-5.9-6-5.9z"/><path d="M9.8 19.5h4.4M10.6 21.5h2.8"/>'),
+  food: svg('<path d="M7 3v7.5M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 10.5V21"/><path d="M17.5 21V3c-2 1.2-3 3.8-3 7 0 1.5.8 2.5 3 2.5"/>'),
+  shop: svg('<path d="M3 4h2.2l2.3 11h10.2l2-8H6.3"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>'),
+  training: svg('<path d="M6.5 7v10M17.5 7v10M3.8 9.5v5M20.2 9.5v5M6.5 12h11"/>'),
+  shuffle: svg('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21M3 17h3.5c1.6 0 2.8-1.3 3.9-3M14 10c1-1.7 2.2-3 3.5-3H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>'),
+  more: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/>'),
+};
+
 function tabBar() {
   const open = items.filter(i => !i.done).length;
   return `
     <nav class="tabbar">
-      <button data-view="today" class="${view === "today" ? "on" : ""}">💡<span>Heute</span></button>
-      <button data-view="food" class="${["food", "quiz", "food-shop"].includes(view) ? "on" : ""}">🍽️<span>Essen</span></button>
-      <button data-view="shop" class="${view === "shop" ? "on" : ""}">🛒<span>Einkauf${open ? ` (${open})` : ""}</span></button>
-      <button data-view="training" class="${view === "training" || view === "plan-edit" ? "on" : ""}">🏋️<span>Training</span></button>
-      <button data-view="settings" class="${view === "settings" ? "on" : ""}">⚙️<span>Mehr</span></button>
+      <button data-view="today" class="${view === "today" ? "on" : ""}">${ICONS.today}<span>Heute</span></button>
+      <button data-view="food" class="${["food", "quiz", "food-shop"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
+      <button data-view="shop" class="${view === "shop" ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
+      <button data-view="training" class="${view === "training" || view === "plan-edit" ? "on" : ""}">${ICONS.training}<span>Training</span></button>
+      <button data-view="settings" class="${view === "settings" ? "on" : ""}">${ICONS.more}<span>Mehr</span></button>
     </nav>`;
 }
 
@@ -130,7 +141,7 @@ function bindTabBar() {
 
 function banner() {
   const mode = store.isLocal
-    ? `<div class="mode">Testmodus: Daten bleiben in diesem Browser. Öffne den Kopplungs-Link in einem zweiten Tab, um die zweite Person zu spielen.</div>`
+    ? `<div class="mode"><b>Testmodus</b> · Daten bleiben in diesem Browser. Zweite Person: Kopplungs-Link in neuem Tab öffnen.</div>`
     : "";
   const err = errorText ? `<div class="error">${esc(errorText)}</div>` : "";
   return mode + err;
@@ -462,7 +473,7 @@ function renderFood() {
             <b>${esc(r.title)}</b>
             <span class="muted small">⏱ ${r.minutes} Min. · 💪 ${r.protein} g Eiweiß pro Person${fits ? "" : " · ⚠️ passt nicht mehr zum Quiz"}</span>
           </button>
-          <button class="icon-btn" data-reroll="${d}" aria-label="Anderes Gericht">🔀</button>
+          <button class="icon-btn" data-reroll="${d}" aria-label="Anderes Gericht">${ICONS.shuffle}</button>
         </div>
         ${isOpen ? `
           <div class="meal-body">
