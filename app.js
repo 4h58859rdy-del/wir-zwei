@@ -6,7 +6,7 @@ import { ING, STYLES, RECIPES, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pi
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
-import { exerciseImage, LICENSE } from "./exercise-images.js";
+import { exerciseImage } from "./exercise-images.js";
 import { GOALS, AREAS, LEVELS, TIMES, COUNTS, SPARE, DEFAULT_ANSWERS, buildPlan } from "./trainingquiz.js";
 
 const $app = document.getElementById("app");
@@ -1023,8 +1023,8 @@ function showExercise(line) {
     <div class="ex-big">${img.files.map((f, i) => `
       <figure><img src="${f}" alt="${captions[i]}" width="400" height="400">${captions[i] ? `<figcaption class="muted small">${captions[i]}</figcaption>` : ""}</figure>`).join("")}
     </div>
+    <p class="small ex-muscles"><span class="works">${img.verb}: ${esc(img.works)}</span>${img.helps ? `<span class="helps">Hilft mit: ${esc(img.helps)}</span>` : ""}</p>
     ${img.note ? `<p class="small">${esc(img.note)}</p>` : ""}
-    ${img.source ? `<p class="muted small credit">Zeichnung: <a href="${esc(img.source)}" target="_blank" rel="noopener">${LICENSE.author}</a>, <a href="${LICENSE.url}" target="_blank" rel="noopener">${LICENSE.name}</a>, zugeschnitten</p>` : ""}
     <button class="primary wide" id="closeSheet">Fertig</button>`;
   document.body.append(sheet);
   sheet.onclose = () => sheet.remove();

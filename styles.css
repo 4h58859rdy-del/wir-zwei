@@ -241,6 +241,9 @@ button.adj { padding: 6px 12px; font-size: 13px; font-weight: 500; border-radius
 .ex-big figure { flex: 1; max-width: 260px; margin: 0; text-align: center; }
 .ex-big img { height: auto; aspect-ratio: 1; background: var(--fill); border-radius: 14px; padding: 8px; }
 .ex-big figcaption { margin-top: 6px; }
+.ex-muscles { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin: 12px 0 0; }
+.ex-muscles span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: #ee3a58; }
+.ex-muscles .helps::before { background: #e98a9b; }
 .done-btn { width: 100%; margin-top: 10px; }
 .week table { width: 100%; border-collapse: collapse; text-align: center; font-size: 15px; }
 .week th { font-weight: 600; font-size: 13px; color: var(--muted); padding: 4px 0 8px; }
