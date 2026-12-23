@@ -132,6 +132,18 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
+  // Rezeptbuch und Verlauf, gemeinsam: mealinfo/all = { r: { [rezeptId]: { last, taken, saved, by } } }
+  // last/taken = Woche, in der das Gericht zuletzt vorgeschlagen bzw. ausgewählt wurde.
+  async saveMealInfo(coupleId, patch) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealinfo", "all"), { r: patch }, { merge: true });
+  }
+
+  watchMealInfo(coupleId, cb) {
+    return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId, "mealinfo", "all"),
+      (snap) => cb(snap.exists() ? snap.data().r ?? {} : {}),
+      (err) => console.error(err));
+  }
+
   // Gewichte pro Person: weights/{memberId} = { w: { "Beinpresse": 45, … } }
   async saveWeights(coupleId, memberId, w) {
     await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "weights", memberId), { w });
@@ -189,7 +201,7 @@ class LocalStore {
 
   read() {
     const db = JSON.parse(localStorage.getItem(LKEY) || "{}");
-    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {}; db.weights ??= {}; db.foodprefs ??= {}; db.mealplans ??= {};
+    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {}; db.weights ??= {}; db.foodprefs ??= {}; db.mealplans ??= {}; db.mealinfo ??= {};
     return db;
   }
 
@@ -310,6 +322,17 @@ class LocalStore {
 
   watchMealPlan(coupleId, week, cb) {
     return this.listen(() => cb(this.mealPlanOf(this.read(), `${coupleId}/${week}`)));
+  }
+
+  async saveMealInfo(coupleId, patch) {
+    const db = this.read();
+    const all = (db.mealinfo[coupleId] ??= {});
+    for (const [id, v] of Object.entries(patch)) all[id] = { ...(all[id] ?? {}), ...v };
+    this.write(db);
+  }
+
+  watchMealInfo(coupleId, cb) {
+    return this.listen(() => cb(this.read().mealinfo[coupleId] ?? {}));
   }
 
   async saveWeights(coupleId, memberId, w) {

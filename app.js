@@ -2,7 +2,7 @@ import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { FIGURES, figureFor } from "./figures.js";
 import * as geo from "./location.js";
-import { ING, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
+import { ING, STYLES, RECIPES, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
@@ -57,6 +57,10 @@ let accepted = {};             // { "1": true } = Gericht ausgewählt
 let shopped = {};              // { "1": recipeId } = Zutaten stehen schon auf dem Zettel
 let seenMeals = new Set();     // schon gezeigte Gerichte, damit wirklich Neues kommt
 let currentWeek = weekKey();
+let mealInfo = {};             // Rezeptbuch und Verlauf je Rezept, siehe store.saveMealInfo
+let bookTab = "saved";         // Rezeptbuch: "saved" oder "all"
+let bookStyle = "";            // Filter nach Küchenrichtung
+let openBookRecipe = null;     // im Rezeptbuch aufgeklapptes Rezept
 let openRecipes = new Set();
 let have = {};                 // Einkaufsliste aus dem Plan: { key: true } = haben wir schon              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
@@ -100,6 +104,7 @@ function render() {
   if (view === "training") return renderTraining();
   if (view === "food") return renderFood();
   if (view === "food-shop") return renderFoodShop();
+  if (view === "cookbook") return renderCookbook();
   if (view === "quiz") {
     if (!document.getElementById("quizForm")) renderQuiz();
     return;
@@ -123,6 +128,7 @@ const ICONS = {
   today: svg('<path d="M12 3.2c-3.4 0-6 2.6-6 5.9 0 2.2 1.2 3.7 2.3 4.8.7.7 1.2 1.5 1.2 2.4v.7h5v-.7c0-.9.5-1.7 1.2-2.4 1.1-1.1 2.3-2.6 2.3-4.8 0-3.3-2.6-5.9-6-5.9z"/><path d="M9.8 19.5h4.4M10.6 21.5h2.8"/>'),
   food: svg('<path d="M7 3v7.5M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 10.5V21"/><path d="M17.5 21V3c-2 1.2-3 3.8-3 7 0 1.5.8 2.5 3 2.5"/>'),
   shop: svg('<path d="M3 4h2.2l2.3 11h10.2l2-8H6.3"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>'),
+  heart: svg('<path d="M12 20.2S3.8 15.4 3.8 9.3A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.2 2.3c0 6.1-8.2 10.9-8.2 10.9z"/>'),
   training: svg('<path d="M6.5 7v10M17.5 7v10M3.8 9.5v5M20.2 9.5v5M6.5 12h11"/>'),
   shuffle: svg('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21M3 17h3.5c1.6 0 2.8-1.3 3.9-3M14 10c1-1.7 2.2-3 3.5-3H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>'),
   more: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/>'),
@@ -133,7 +139,7 @@ function tabBar() {
   return `
     <nav class="tabbar">
       <button data-view="today" class="${view === "today" ? "on" : ""}">${ICONS.today}<span>Heute</span></button>
-      <button data-view="food" class="${["food", "quiz", "food-shop"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
+      <button data-view="food" class="${["food", "quiz", "food-shop", "cookbook"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
       <button data-view="shop" class="${view === "shop" ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
       <button data-view="training" class="${["training", "plan-edit", "plan-quiz", "plan-result"].includes(view) ? "on" : ""}">${ICONS.training}<span>Training</span></button>
       <button data-view="settings" class="${view === "settings" ? "on" : ""}">${ICONS.more}<span>Mehr</span></button>
@@ -451,7 +457,23 @@ function profiles() {
 
 const planDays = () => Object.keys(mealPlan ?? {}).filter(d => recipeById(mealPlan[d]));
 const takenDays = () => planDays().filter(d => accepted[d]);
-const openDays = () => planDays().filter(d => !accepted[d]);
+/** Tage ohne ausgewähltes Gericht, auch wenn dort noch gar kein Vorschlag steht. */
+const openDays = () => ["1", "2", "3", "4", "5", "6", "7"].filter(d => !accepted[d] || !recipeById(mealPlan?.[d]));
+
+/** Merkt sich etwas zu Gerichten (gezeigt, ausgewählt, gespeichert), für euch beide. */
+function rememberMeals(patch) {
+  const next = { ...mealInfo };
+  for (const [id, v] of Object.entries(patch)) next[id] = { ...(next[id] ?? {}), ...v };
+  mealInfo = next;
+  store.saveMealInfo(me.coupleId, patch).catch(fail);
+}
+const markShown = (days) => rememberMeals(Object.fromEntries(Object.values(days).map(id => [id, { last: currentWeek }])));
+
+function toggleSaved(id) {
+  rememberMeals({ [id]: { saved: !mealInfo[id]?.saved, by: me.name } });
+  render();
+}
+const savedRecipes = () => RECIPES.filter(r => mealInfo[r.id]?.saved);
 /** Ausgewählte Tage, deren Zutaten noch nicht auf dem Einkaufszettel stehen. */
 const daysToShop = () => takenDays().filter(d => shopped[d] !== mealPlan[d]);
 
@@ -460,12 +482,17 @@ function suggestMeals(days) {
   planDays().forEach(d => seenMeals.add(mealPlan[d]));
   const patch = {};
   for (const d of days) {
-    const inPlan = [...Object.values(mealPlan), ...Object.values(patch)];
-    let r = pickRecipe(profiles(), [...seenMeals, ...inPlan]);
+    // Der Rest der Woche zählt mit, damit sich nichts ähnelt. Tage, die gerade
+    // selbst neu vorgeschlagen werden, zählen erst mit ihrem neuen Gericht.
+    const plan = { ...mealPlan, ...patch };
+    const others = Object.fromEntries(Object.entries(plan).filter(([x]) => patch[x] || !days.includes(x)));
+    const inPlan = Object.values(plan);
+    const context = { info: mealInfo, week: currentWeek, plan: others, day: Number(d) };
+    let r = pickRecipe(profiles(), [...seenMeals, ...inPlan], context);
     if (r && (seenMeals.has(r.id) || inPlan.includes(r.id))) {
       // Alles schon einmal gezeigt: von vorn, aber nichts doppelt in der Woche.
       seenMeals = new Set();
-      r = pickRecipe(profiles(), inPlan);
+      r = pickRecipe(profiles(), inPlan, context);
       if (inPlan.includes(r.id)) r = null;
     }
     if (!r) break;
@@ -479,8 +506,115 @@ function suggestMeals(days) {
   errorText = "";
   Object.keys(patch).forEach(d => openRecipes.delete(Number(d)));
   mealPlan = { ...mealPlan, ...patch };
+  markShown(patch);
   render();
   store.saveMealPlan(me.coupleId, currentWeek, { days: patch }).catch(fail);
+}
+
+/** Zutaten, Schritte, Tipp und Bildnachweis eines Rezepts. */
+function recipeBody(r) {
+  const { list, left } = adaptIngredients(r, profiles());
+  const p = r.photo;
+  return `
+    <div class="meal-body">
+      <strong class="small">Zutaten für 2</strong>
+      <ul class="exercises">${list.map(x => `<li>${esc(x.name)}${amountText(x) ? ` · ${esc(amountText(x))}` : ""}</li>`).join("")}</ul>
+      ${left.length ? `<p class="muted small">Lasst ihr weg: ${esc(left.join(", "))}. Im Rezept einfach überspringen.</p>` : ""}
+      <p class="muted small">Öl, Salz und Pfeffer setzen wir immer voraus.</p>
+      <strong class="small">So geht's</strong>
+      <ol class="steps">${r.steps.map(([head, text]) => `<li><b>${esc(head)}</b><span>${esc(text)}</span></li>`).join("")}</ol>
+      <p class="tip"><b>Tipp:</b> ${esc(r.tip)}</p>
+      ${p ? `<p class="muted small credit">Beispielbild: <a href="${esc(p.source)}" target="_blank" rel="noopener">${esc(p.author)}</a>, ${p.licenseUrl
+        ? `<a href="${esc(p.licenseUrl)}" target="_blank" rel="noopener">${esc(p.license)}</a>` : esc(p.license)}, zugeschnitten</p>` : ""}
+    </div>`;
+}
+
+const recipeFacts = (r) => `⏱ ${r.minutes} Min. · 💪 ca. ${r.protein} g Eiweiß pro Person`;
+const heartButton = (r) => {
+  const on = !!mealInfo[r.id]?.saved;
+  return `<button class="heart ${on ? "on" : ""}" data-save="${r.id}" aria-pressed="${on}" aria-label="${on ? "Aus dem Rezeptbuch entfernen" : "Im Rezeptbuch speichern"}">${ICONS.heart}</button>`;
+};
+const bindHearts = () => $app.querySelectorAll("[data-save]").forEach(b => b.onclick = () => toggleSaved(b.dataset.save));
+
+const MEAL_DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+
+function renderCookbook() {
+  const all = RECIPES.filter(r => allowed(r, profiles()));
+  const base = bookTab === "saved" ? savedRecipes() : all;
+  const styles = Object.keys(STYLES).filter(k => base.some(r => r.style === k));
+  if (!styles.includes(bookStyle)) bookStyle = "";
+  const list = base.filter(r => !bookStyle || r.style === bookStyle).sort((a, b) => a.title.localeCompare(b.title, "de"));
+  const card = (r) => {
+    const isOpen = openBookRecipe === r.id;
+    const info = mealInfo[r.id] ?? {};
+    return `
+      <article class="card meal" data-recipe="${r.id}">
+        ${r.photo && isOpen ? `<img class="meal-photo" src="${r.photo.file}" alt="Beispielbild: ${esc(r.title)}" loading="lazy" width="800" height="450">` : ""}
+        <div class="meal-head">
+          ${isOpen && r.photo ? "" : r.photo ? `<img class="thumb" src="${r.photo.file}" alt="" loading="lazy" width="64" height="64">` : `<span class="emoji">${r.emoji}</span>`}
+          <button class="meal-title" data-open="${r.id}" aria-expanded="${isOpen}">
+            <b>${esc(r.title)}</b>
+            <span class="muted small">${recipeFacts(r)}</span>
+            ${info.saved && info.by ? `<span class="muted small">Gespeichert von ${esc(info.by)}</span>` : ""}
+            ${allowed(r, profiles()) ? "" : `<span class="muted small">⚠️ passt nicht mehr zum Quiz</span>`}
+          </button>
+          ${heartButton(r)}
+        </div>
+        ${isOpen ? `
+          <div class="to-week">
+            <select id="bookDay" aria-label="Tag auswählen">
+              ${MEAL_DAYS.map((name, i) => {
+                const now = accepted[i + 1] ? recipeById(mealPlan?.[i + 1]) : null;
+                return `<option value="${i + 1}" ${String(i + 1) === (openDays()[0] ?? "1") ? "selected" : ""}>${name}${now ? ` (statt ${esc(now.title)})` : ""}</option>`;
+              }).join("")}
+            </select>
+            <button class="primary" id="bookPlan">Einplanen</button>
+          </div>
+          ${recipeBody(r)}` : ""}
+      </article>`;
+  };
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Rezeptbuch</h1></header>
+    <div class="segmented" role="group">
+      <button data-tab="saved" class="${bookTab === "saved" ? "on" : ""}" aria-pressed="${bookTab === "saved"}">Unsere Lieblinge (${savedRecipes().length})</button>
+      <button data-tab="all" class="${bookTab === "all" ? "on" : ""}" aria-pressed="${bookTab === "all"}">Alle Gerichte (${all.length})</button>
+    </div>
+    ${styles.length > 1 ? `<div class="chips filter">
+      <button class="chip ${bookStyle ? "" : "on"}" data-style="">Alle</button>
+      ${styles.map(k => `<button class="chip ${bookStyle === k ? "on" : ""}" data-style="${k}">${esc(STYLES[k].label)}</button>`).join("")}
+    </div>` : ""}
+    ${list.map(card).join("") || `<div class="card center"><strong>Noch nichts gespeichert</strong>
+      <p class="muted small">Tippt bei einem Gericht auf das Herz. Dann findet ihr es hier wieder und könnt es jederzeit einplanen.</p></div>`}
+    <button class="ghost" id="backFood">Zurück zur Woche</button>
+    ${tabBar()}`;
+
+  bindHearts();
+  $app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { bookTab = b.dataset.tab; openBookRecipe = null; render(); });
+  $app.querySelectorAll("[data-style]").forEach(b => b.onclick = () => { bookStyle = b.dataset.style; openBookRecipe = null; render(); });
+  $app.querySelectorAll("[data-open]").forEach(b => b.onclick = () => {
+    openBookRecipe = openBookRecipe === b.dataset.open ? null : b.dataset.open;
+    render();
+    if (openBookRecipe) $app.querySelector(`[data-recipe="${openBookRecipe}"]`)?.scrollIntoView({ block: "start" });
+  });
+  document.getElementById("bookPlan")?.addEventListener("click", () => planRecipe(openBookRecipe, document.getElementById("bookDay").value));
+  document.getElementById("backFood").onclick = () => { view = "food"; render(); window.scrollTo(0, 0); };
+  bindTabBar();
+}
+
+/** Legt ein Gericht aus dem Rezeptbuch fest auf einen Tag dieser Woche. */
+function planRecipe(id, d) {
+  // Stand das Gericht nur als offener Vorschlag an einem anderen Tag, wird der Tag wieder frei.
+  const twin = planDays().find(x => x !== d && mealPlan[x] === id && !accepted[x]);
+  mealPlan = { ...mealPlan, [d]: id };
+  accepted = { ...accepted, [d]: true };
+  rememberMeals({ [id]: { last: currentWeek, taken: currentWeek } });
+  store.saveMealPlan(me.coupleId, currentWeek, { days: { [d]: id }, accepted: { [d]: true } }).catch(fail);
+  view = "food";
+  openBookRecipe = null;
+  if (twin) suggestMeals([twin]);
+  render();
+  $app.querySelector(`[data-meal="${d}"]`)?.scrollIntoView({ block: "center" });
 }
 
 function renderFood() {
@@ -499,12 +633,15 @@ function renderFood() {
         </div>`).join("")}
     </div>`;
 
-  const WD = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
   const todayWd = isoWeekday();
-  const planHtml = mealPlan ? WD.map((name, i) => {
+  const planHtml = mealPlan ? MEAL_DAYS.map((name, i) => {
     const d = i + 1;
     const r = recipeById(mealPlan[d]);
-    if (!r) return "";
+    if (!r) return `
+      <article class="card meal" data-meal="${d}">
+        <div class="meal-head"><div class="meal-title"><span class="muted small">${name}${d === todayWd ? " · heute" : ""}</span><b>Noch offen</b></div>
+        <button class="adj" data-reroll="${d}">Vorschlag holen</button></div>
+      </article>`;
     const fits = allowed(r, profiles());
     const isOpen = openRecipes.has(d);
     return `
@@ -515,34 +652,21 @@ function renderFood() {
           <button class="meal-title" data-day="${d}" aria-expanded="${isOpen}">
             <span class="muted small">${name}${d === todayWd ? " · heute" : ""}</span>
             <b>${esc(r.title)}</b>
-            <span class="muted small">⏱ ${r.minutes} Min. · 💪 ${r.protein} g Eiweiß pro Person${fits ? "" : " · ⚠️ passt nicht mehr zum Quiz"}</span>
+            <span class="muted small">${recipeFacts(r)}${fits ? "" : " · ⚠️ passt nicht mehr zum Quiz"}</span>
             <span class="more">${isOpen ? "Rezept schließen" : "Rezept ansehen"}</span>
           </button>
         </div>
         <div class="meal-actions">
           <button class="take ${accepted[d] ? "on" : ""}" data-take="${d}" aria-pressed="${!!accepted[d]}">${accepted[d] ? "✓ Ausgewählt" : "Nehmen"}</button>
           ${accepted[d] ? "" : `<button class="other" data-reroll="${d}">${ICONS.shuffle} Anderes</button>`}
+          ${heartButton(r)}
         </div>
         ${accepted[d] && shopped[d] === r.id ? `<p class="muted small">Zutaten stehen auf dem Einkaufszettel.</p>` : ""}
-        ${isOpen ? `
-          <div class="meal-body">
-            <strong class="small">Zutaten für 2</strong>
-            ${(() => {
-              const ad = adaptIngredients(r, profiles());
-              return `<ul class="exercises">${ad.list.map(x => `<li>${esc(x.name)}${amountText(x) ? ` · ${esc(amountText(x))}` : ""}</li>`).join("")}</ul>
-                ${ad.left.length ? `<p class="muted small">Lasst ihr weg: ${esc(ad.left.join(", "))}. Im Rezept einfach überspringen.</p>` : ""}`;
-            })()}
-            <p class="muted small">Öl, Salz und Pfeffer setzen wir immer voraus.</p>
-            <strong class="small">So geht's</strong>
-            <ol class="steps">${r.steps.map(([head, text]) => `<li><b>${esc(head)}</b><span>${esc(text)}</span></li>`).join("")}</ol>
-            <p class="tip"><b>Tipp:</b> ${esc(r.tip)}</p>
-            ${r.photo ? `<p class="muted small credit">Beispielbild: <a href="${esc(r.photo.source)}" target="_blank" rel="noopener">${esc(r.photo.author)}</a>, ${r.photo.licenseUrl
-              ? `<a href="${esc(r.photo.licenseUrl)}" target="_blank" rel="noopener">${esc(r.photo.license)}</a>` : esc(r.photo.license)}, zugeschnitten</p>` : ""}
-          </div>` : ""}
+        ${isOpen ? recipeBody(r) : ""}
       </article>`;
   }).join("") : "";
 
-  const nDays = planDays().length;
+  const nDays = 7;
   const nTaken = takenDays().length;
   const nOpen = nDays - nTaken;
   const nShop = daysToShop().length;
@@ -556,6 +680,12 @@ function renderFood() {
       </div>
     </header>
     ${quizCard}
+    <button class="card book-link" id="openBook">
+      <span class="emoji">📖</span>
+      <span class="grow"><strong>Rezeptbuch</strong>
+        <span class="muted small">${savedRecipes().length ? `${savedRecipes().length} ${savedRecipes().length === 1 ? "Lieblingsgericht" : "Lieblingsgerichte"} gespeichert` : "Tippt auf das Herz, um Gerichte zu speichern"}</span></span>
+      <span class="chevron" aria-hidden="true">›</span>
+    </button>
     ${mealPlan ? `
       <div class="card progress-card">
         <strong>${nTaken === nDays ? "Eure Woche ist voll 🎉" : `${nTaken} von ${nDays} Tagen ausgewählt`}</strong>
@@ -572,12 +702,15 @@ function renderFood() {
       ${profiles().length < 2 ? `<p class="muted small center">Tipp: Wenn ihr beide das Quiz macht, passt der Plan besser.</p>` : ""}`}
     ${tabBar()}`;
 
+  document.getElementById("openBook").onclick = () => { view = "cookbook"; bookTab = savedRecipes().length ? "saved" : "all"; bookStyle = ""; openBookRecipe = null; render(); window.scrollTo(0, 0); };
+  bindHearts();
   document.getElementById("startQuiz")?.addEventListener("click", () => { view = "quiz"; render(); window.scrollTo(0, 0); });
   document.getElementById("newPlan").onclick = () => {
     if (mealPlan && !confirm("Ganze Woche neu planen? Eure Auswahl geht dabei verloren. Der Einkaufszettel bleibt, wie er ist.")) return;
-    const days = makeWeekPlan(profiles());
+    const days = makeWeekPlan(profiles(), mealInfo, currentWeek);
     if (!Object.keys(days).length) { errorText = "Mit euren Angaben passt kein Rezept. Vielleicht im Quiz etwas lockerer sein?"; return render(); }
     mealPlan = days;
+    markShown(days);
     accepted = {};
     shopped = {};
     seenMeals = new Set();
@@ -596,6 +729,7 @@ function renderFood() {
     const d = b.dataset.take;
     const on = !accepted[d];
     accepted = { ...accepted, [d]: on };
+    if (on) rememberMeals({ [mealPlan[d]]: { taken: currentWeek } });
     render();
     store.saveMealPlan(me.coupleId, currentWeek, { accepted: { [d]: on } }).catch(fail);
   });
@@ -1178,6 +1312,7 @@ function start() {
     shopped = plan?.shopped ?? {};
     render();
   }));
+  unsub.push(store.watchMealInfo(me.coupleId, (r) => { mealInfo = r; render(); }));
   unsub.push(store.watchWeights(me.coupleId, (w) => {
     weights = w;
     // Nicht neu zeichnen, während jemand gerade ein Gewicht eintippt.

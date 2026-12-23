@@ -3,8 +3,8 @@
 // min: Gesamtzeit in Minuten, inklusive Schneiden und Backen.
 // Öl, Salz, Pfeffer und Wasser werden vorausgesetzt.
 
-const rice = (g) => `Reis kochen|${g} g Reis in einem Sieb abspülen, mit ${g * 2} ml Wasser und einer Prise Salz aufkochen. Deckel drauf, kleinste Hitze, 12–15 Minuten quellen lassen (Vollkornreis braucht 30–35). Danach 5 Minuten ohne Hitze stehen lassen.`;
-const couscous = (g) => `Couscous ziehen lassen|${g} g Couscous mit einer Prise Salz in eine Schüssel geben, 150 ml kochendes Wasser darübergießen, abdecken und 5 Minuten stehen lassen. Mit einer Gabel auflockern. Bulgur stattdessen 10–12 Minuten kochen.`;
+export const rice = (g) => `Reis kochen|${g} g Reis in einem Sieb abspülen, mit ${g * 2} ml Wasser und einer Prise Salz aufkochen. Deckel drauf, kleinste Hitze, 12–15 Minuten quellen lassen (Vollkornreis braucht 30–35). Danach 5 Minuten ohne Hitze stehen lassen.`;
+export const couscous = (g) => `Couscous ziehen lassen|${g} g Couscous mit einer Prise Salz in eine Schüssel geben, 150 ml kochendes Wasser darübergießen, abdecken und 5 Minuten stehen lassen. Mit einer Gabel auflockern. Bulgur stattdessen 10–12 Minuten kochen.`;
 
 export const COOKING = {
   "r-haehnchen-reis-brokkoli": { min: 30, steps: [
