@@ -1,5 +1,6 @@
 import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
+import { linkFor } from "./links.js";
 import { FIGURES, figureFor } from "./figures.js";
 import * as geo from "./location.js";
 import { ING, STYLES, RECIPES, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
@@ -148,6 +149,7 @@ const ICONS = {
   heart: svg('<path d="M12 20.2S3.8 15.4 3.8 9.3A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.2 2.3c0 6.1-8.2 10.9-8.2 10.9z"/>'),
   training: svg('<path d="M6.5 7v10M17.5 7v10M3.8 9.5v5M20.2 9.5v5M6.5 12h11"/>'),
   shuffle: svg('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21M3 17h3.5c1.6 0 2.8-1.3 3.9-3M14 10c1-1.7 2.2-3 3.5-3H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>'),
+  link: svg('<path d="M9 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V15M13.5 4H20v6.5M20 4l-9 9"/>'),
   more: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/>'),
 };
 
@@ -302,6 +304,11 @@ function renderToday() {
     return r.theirs === 1 ? `${a} ${n}: 👍 Bin dabei` : `${a} ${n}: 👎 Lieber nicht`;
   };
 
+  const webLink = (id) => {
+    const l = linkFor(id);
+    return l ? `<a class="idea-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${ICONS.link}<span>${esc(l.label)}</span></a>` : "";
+  };
+
   $app.innerHTML = `
     ${banner()}
     <header class="top">
@@ -328,6 +335,7 @@ function renderToday() {
           ${r.match ? `<span class="pill">Match!</span>` : ""}
         </div>
         <p>${esc(r.s.detail)}</p>
+        ${webLink(r.s.id)}
         <div class="votes">
           <button class="yes ${r.mine === 1 ? "on" : ""}" data-sid="${r.s.id}" data-v="1">👍 Bin dabei</button>
           <button class="no ${r.mine === 0 ? "on" : ""}" data-sid="${r.s.id}" data-v="0">👎 Lieber nicht</button>

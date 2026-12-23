@@ -6,6 +6,7 @@ Eine Web-App, die ihr auf beiden iPhones wie eine normale App auf den Home-Bilds
 
 - **Einmalige Kopplung per QR-Code:** Person A tippt „QR-Code erstellen“, Person B scannt ihn mit der iPhone-Kamera. Fertig, ab dann bleibt ihr verbunden.
 - **3 Vorschläge pro Tag**, passend zur Jahreszeit, mindestens einer aus der Region Wermelskirchen / Remscheid. Beide Handys sehen dieselben.
+- **Weblink zu jeder Idee:** offizielle Seite, Anbieter in der Nähe, Anleitung oder eine Karten-Suche. Ändern in `links.js` (Adresse und Beschriftung je Idee).
 - **Abstimmen** mit 👍 / 👎. Die Stimme des anderen wird erst sichtbar, wenn du selbst abgestimmt hast. Doppeltes Ja = **Match** 🎉.
 - **Lernt eure Vorlieben:** Aus euren bisherigen Stimmen merkt sich die App, welche Arten von Unternehmungen ihr mögt (z. B. Gemütlich, Aktiv, Kultur), und schlägt davon mehr vor. Gemeinsam abgelehnte Ideen kommen kaum noch, Matches dürfen wiederkommen. Etwas Zufall bleibt immer. Die Übersicht steht im Tab *Mehr* unter „Das mögt ihr“.
 - **Neu mischen:** Gefallen die drei nicht, gibt's per Knopf drei neue, für beide gleich.
@@ -86,6 +87,7 @@ index.html            Startseite
 app.js                Oberfläche und Ablauf
 store.js              Datenspeicher (Firebase oder Testmodus)
 suggestions.js        Vorschlagskatalog und Tagesauswahl
+links.js              Weblink zu jedem Vorschlag
 firebase-config.js    Werte des Firebase-Projekts
 firestore.rules       Sicherheitsregeln für die Datenbank
 styles.css, manifest.webmanifest, sw.js, icon-*.png
