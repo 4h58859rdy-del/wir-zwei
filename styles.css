@@ -129,7 +129,10 @@ button.shuffle { background: var(--card); color: var(--accent); font-weight: 600
 .distance.together .distance-line::before { display: none; }
 .distance.together .distance-line svg { width: 26px; height: 26px; padding: 4px; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.12); transform: translateY(16px); }
 .distance.together .distance-big { font-size: 22px; }
-.distance button.soft { margin-top: 12px; background: var(--accent-soft); color: var(--accent); font-weight: 600; padding: 10px 18px; }
+button.soft { background: var(--accent-soft); color: var(--accent); font-weight: 600; padding: 10px 18px; }
+.distance button.soft { margin-top: 12px; }
+.card > button.soft { margin-top: 8px; }
+button.copy { display: block; margin: 8px 0; min-height: 44px; }
 @keyframes beat { 50% { transform: scale(1.18); } }
 @media (prefers-reduced-motion: reduce) { .distance-line, .distance-line svg { transition: none; animation: none !important; } }
 
@@ -326,6 +329,7 @@ button.suggest { display: flex; align-items: center; justify-content: center; ga
 .steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%;
   background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; display: grid; place-items: center; }
 .steps li b { display: block; font-weight: 600; }
+.steps li em { font-style: normal; font-weight: 600; }
 .tip { background: var(--fill); border-radius: 10px; padding: 10px 12px; font-size: 15px; margin-top: 12px; }
 .credit a { color: inherit; }
 

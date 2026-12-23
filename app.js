@@ -3,6 +3,7 @@ import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestion
 import { linkFor } from "./links.js";
 import { FIGURES, figureFor } from "./figures.js";
 import * as geo from "./location.js";
+import * as siri from "./siri.js";
 import { ING, STYLES, RECIPES, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
@@ -119,6 +120,10 @@ function render() {
   if (loadedCouple !== me.coupleId) return renderConnecting();
   if (!partner()) return renderWaiting();
   if (view === "settings") return renderSettings();
+  if (view === "siri") {
+    if (!document.getElementById("siriSteps")) renderSiri();
+    return;
+  }
   if (view === "shop") return renderShopping();
   if (view === "training") return renderTraining();
   if (view === "food") return renderFood();
@@ -162,7 +167,7 @@ function tabBar() {
       <button data-view="food" class="${["food", "quiz", "food-shop", "cookbook"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
       <button data-view="shop" class="${view === "shop" ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
       <button data-view="training" class="${["training", "plan-edit", "plan-quiz", "plan-result"].includes(view) ? "on" : ""}">${ICONS.training}<span>Training</span></button>
-      <button data-view="settings" class="${view === "settings" ? "on" : ""}">${ICONS.more}<span>Mehr</span></button>
+      <button data-view="settings" class="${["settings", "siri"].includes(view) ? "on" : ""}">${ICONS.more}<span>Mehr</span></button>
     </nav>`;
 }
 
@@ -1404,6 +1409,11 @@ function renderSettings() {
         <div class="who">${p ? avatar(p.name, "sm") : ""} Partner: <strong>${esc(p?.name ?? "noch nicht verbunden")}</strong></div>
       </div>
       ${locationCard()}
+      <div class="card">
+        <strong>Einkaufszettel mit Siri</strong>
+        <p class="muted small">„Hey Siri, ${siri.SHORTCUT_NAME}“ sagen, Siri fragt „Was fehlt?“, du antwortest zum Beispiel „Klopapier“, und es steht auf eurem Zettel.</p>
+        <button id="openSiri" class="soft">Einrichten</button>
+      </div>
       ${tasteCard()}
       <div class="card">
         <strong>Auf den Home-Bildschirm legen</strong>
@@ -1414,11 +1424,65 @@ function renderSettings() {
     ${tabBar()}`;
   bindTabBar();
   document.getElementById("locToggle").onchange = (e) => setSharing(e.target.checked);
+  document.getElementById("openSiri").onclick = () => { view = "siri"; render(); window.scrollTo(0, 0); };
   document.getElementById("unpair").onclick = () => {
     if (!confirm("Wirklich trennen? Ihr müsst euch danach neu verbinden.")) return;
     if (sharingLocation) setSharing(false);
     endCouple();
   };
+}
+
+/** Anleitung für den Kurzbefehl. Wird nicht neu gezeichnet, damit man beim Wechseln der Apps an derselben Stelle bleibt. */
+function renderSiri() {
+  const copyRow = (key, label) => `<button type="button" class="soft copy" data-copy="${key}">${label}</button>`;
+  $app.innerHTML = `
+    ${banner()}
+    <h1>Einkaufszettel mit Siri</h1>
+    <p class="muted">Einmal einrichten, dauert etwa drei Minuten. Jede Person macht das auf dem eigenen iPhone.</p>
+    <div class="card">
+      <ol class="steps" id="siriSteps">
+        <li><b>Neuen Kurzbefehl anlegen</b>
+          Öffne die App „Kurzbefehle“ und tippe oben rechts auf <em>+</em>. Nenne ihn oben <em>${siri.SHORTCUT_NAME}</em>. Auf diesen Namen hört Siri.</li>
+        <li><b>Aktion „Nach Eingabe fragen“</b>
+          Suche die Aktion und füge sie hinzu. Als Frage trägst du ein: <em>Was fehlt?</em></li>
+        <li><b>Aktion „Text“</b>
+          Füge sie darunter hinzu und setze diesen Text ein:
+          ${copyRow("text", "Text kopieren")}
+          Tippe dann doppelt auf das Wort <em>${siri.PLACEHOLDER}</em>, wähle über der Tastatur <em>Variable auswählen</em> und tippe auf das Ergebnis von „Nach Eingabe fragen“. Die Anführungszeichen links und rechts müssen stehen bleiben.</li>
+        <li><b>Aktion „Inhalte von URL abrufen“</b>
+          Füge sie darunter hinzu und setze als URL diese Adresse ein:
+          ${copyRow("url", "Adresse kopieren")}
+          Öffne in der Aktion die weiteren Optionen (Pfeil oder „Mehr anzeigen“) und stelle ein: Methode <em>POST</em>, Haupttext <em>Datei</em>, und als Datei das Ergebnis von „Text“.</li>
+        <li><b>Einmal ausprobieren</b>
+          Tippe unten auf das Abspielen-Symbol, gib etwas ein und erlaube die Verbindung. Der Eintrag erscheint sofort im Tab „Einkauf“.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <strong>So benutzt du es</strong>
+      <p>„Hey Siri, ${siri.SHORTCUT_NAME}.“<br>„Was fehlt?“<br>„Klopapier.“</p>
+    </div>
+    <p class="tip">Teile den fertigen Kurzbefehl mit niemandem. In der Adresse steckt der Schlüssel zu euren Daten. Wenn ihr euch neu koppelt, müssen Text und Adresse einmal neu hinein.</p>
+    <button class="ghost" id="backSettings">Zurück</button>
+    ${tabBar()}`;
+  const values = { text: siri.shortcutText(me.name), url: siri.shortcutUrl(me.coupleId) };
+  $app.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
+    const label = b.textContent;
+    try {
+      await navigator.clipboard.writeText(values[b.dataset.copy]);
+      b.textContent = "Kopiert ✓";
+      setTimeout(() => { b.textContent = label; }, 2000);
+    } catch {
+      // Kopieren nicht erlaubt: Text zum Markieren anzeigen.
+      const box = document.createElement("textarea");
+      box.readOnly = true;
+      box.rows = 4;
+      box.value = values[b.dataset.copy];
+      b.replaceWith(box);
+      box.select();
+    }
+  });
+  document.getElementById("backSettings").onclick = () => { view = "settings"; render(); window.scrollTo(0, 0); };
+  bindTabBar();
 }
 
 // ------------------------------------------------------------------ Aktionen
@@ -1528,7 +1592,12 @@ function start() {
   loadSharing();
   if (sharingLocation) startLocation();
   unsub.push(store.watchItems(me.coupleId, (list) => {
-    items = list;
+    items = list.map(i => {
+      if (!siri.isSpoken(i)) return i;
+      const patch = siri.tidySpoken(i);
+      store.completeItem(me.coupleId, i.id, patch).catch(console.error);
+      return { ...i, ...patch };
+    });
     render();
   }));
 }

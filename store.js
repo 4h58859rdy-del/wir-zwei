@@ -185,9 +185,15 @@ class FirebaseStore {
     await this.fb.deleteDoc(this.fb.doc(this.db, "couples", coupleId, "items", itemId));
   }
 
+  // Per Siri gesprochene Einträge: Uhrzeit nachtragen. Gibt es den Eintrag nicht mehr, passiert nichts.
+  async completeItem(coupleId, itemId, patch) {
+    await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId, "items", itemId), patch);
+  }
+
+  // Die Kennung kommt vom Dokument, denn per Siri angelegte Einträge enthalten keine.
   watchItems(coupleId, cb) {
     return this.fb.onSnapshot(this.fb.collection(this.db, "couples", coupleId, "items"),
-      (snap) => cb(snap.docs.map(d => d.data())), (err) => console.error(err));
+      (snap) => cb(snap.docs.map(d => ({ ...d.data(), id: d.id }))), (err) => console.error(err));
   }
 }
 
@@ -390,9 +396,16 @@ class LocalStore {
     this.write(db);
   }
 
+  async completeItem(coupleId, itemId, patch) {
+    const db = this.read();
+    const it = db.items[`${coupleId}/${itemId}`];
+    if (it) { Object.assign(it, patch); this.write(db); }
+  }
+
   watchItems(coupleId, cb) {
     return this.listen(() => cb(Object.entries(this.read().items)
-      .filter(([k]) => k.startsWith(coupleId + "/")).map(([, v]) => v)));
+      .filter(([k]) => k.startsWith(coupleId + "/"))
+      .map(([k, v]) => ({ ...v, id: k.slice(coupleId.length + 1) }))));
   }
 }
 
