@@ -18,7 +18,7 @@ Eine Web-App, die ihr auf beiden iPhones wie eine normale App auf den Home-Bilds
 - **Rezeptbuch:** Mit dem Herz speichert ihr Gerichte gemeinsam und plant sie später wieder auf einen Tag ein. Unter *Alle Gerichte* könnt ihr nach Küchenrichtung stöbern. Vorschläge bevorzugen Gerichte, die ihr noch nicht hattet, und vermeiden in einer Woche ähnliche Hauptzutaten und Küchenrichtungen (`score` in `recipes.js`). Neue Rezepte: Eintrag in `recipes.js` (Zutaten, Küchenrichtung in `STYLES`) und Zubereitung in `cooking2.js`. Bestehende Kennungen nie ändern oder löschen.
 - **Beispielfotos:** Zu jedem Gericht gibt es ein Foto von Wikimedia Commons in `photos/`, auf 16:9 zugeschnitten. Urheber, Lizenz und Quelle stehen in `photos.js` und in der App unter dem geöffneten Rezept. Bei einem neuen Foto den Nachweis immer mit eintragen. Gerichte ohne Foto zeigen ihr Emoji.
 - **Gemeinsamer Einkaufszettel:** hinzufügen, abhaken, löschen. Änderungen erscheinen sofort auf dem anderen Handy.
-- **Einkaufszettel mit Siri:** „Hey Siri, Einkaufszettel“, Siri fragt „Was fehlt?“, die Antwort landet auf dem Zettel. Dafür baut jede Person einmal einen Kurzbefehl auf dem eigenen iPhone, die Anleitung mit Texten zum Kopieren steht im Tab *Mehr* (`siri.js`). Der Kurzbefehl enthält die Paar-ID, also nicht öffentlich teilen.
+- **Einkaufszettel mit Siri:** „Hey Siri, Einkaufszettel“, Siri fragt „Was fehlt?“, die Antwort landet auf dem Zettel. Dafür baut jede Person einmal einen Kurzbefehl auf dem eigenen iPhone, die bebilderte Anleitung führt Schritt für Schritt durch und steht im Tab *Mehr* (Texte und Bilder in `siri-guide.js`, Adresse und Inhalt in `siri.js`). Der Kurzbefehl enthält die Paar-ID, also nicht öffentlich teilen.
 - Live-Synchronisierung, funktioniert offline (zeigt dann den letzten Stand).
 
 ## Was kostenlos ist und warum
@@ -89,6 +89,7 @@ index.html            Startseite
 app.js                Oberfläche und Ablauf
 store.js              Datenspeicher (Firebase oder Testmodus)
 siri.js               Adresse und Text für den Siri-Kurzbefehl
+siri-guide.js         Bebilderte Anleitung für den Siri-Kurzbefehl
 suggestions.js        Vorschlagskatalog und Tagesauswahl
 links.js              Weblink zu jedem Vorschlag
 firebase-config.js    Werte des Firebase-Projekts

@@ -4,6 +4,7 @@ import { linkFor } from "./links.js";
 import { FIGURES, figureFor } from "./figures.js";
 import * as geo from "./location.js";
 import * as siri from "./siri.js";
+import { GUIDE as siriGuide } from "./siri-guide.js";
 import { ING, STYLES, RECIPES, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
@@ -1412,7 +1413,7 @@ function renderSettings() {
       <div class="card">
         <strong>Einkaufszettel mit Siri</strong>
         <p class="muted small">„Hey Siri, ${siri.SHORTCUT_NAME}“ sagen, Siri fragt „Was fehlt?“, du antwortest zum Beispiel „Klopapier“, und es steht auf eurem Zettel.</p>
-        <button id="openSiri" class="soft">Einrichten</button>
+        <button id="openSiri" class="soft">${loadSiriStep() ? "Weiter einrichten" : "Schritt für Schritt einrichten"}</button>
       </div>
       ${tasteCard()}
       <div class="card">
@@ -1424,7 +1425,7 @@ function renderSettings() {
     ${tabBar()}`;
   bindTabBar();
   document.getElementById("locToggle").onchange = (e) => setSharing(e.target.checked);
-  document.getElementById("openSiri").onclick = () => { view = "siri"; render(); window.scrollTo(0, 0); };
+  document.getElementById("openSiri").onclick = () => openSiriStep(loadSiriStep() ?? 0);
   document.getElementById("unpair").onclick = () => {
     if (!confirm("Wirklich trennen? Ihr müsst euch danach neu verbinden.")) return;
     if (sharingLocation) setSharing(false);
@@ -1432,37 +1433,79 @@ function renderSettings() {
   };
 }
 
-/** Anleitung für den Kurzbefehl. Wird nicht neu gezeichnet, damit man beim Wechseln der Apps an derselben Stelle bleibt. */
+// Anleitung für den Siri-Kurzbefehl: ein Schritt pro Seite. Der Stand wird gemerkt, weil man
+// ständig zwischen den Apps wechselt und das iPhone diese hier dabei neu laden kann.
+const SIRI_KEY = "paar-siri-schritt";
+const SIRI_KEEP_MS = 60 * 60 * 1000;
+let siriStep = 0;
+let siriArrived = null;        // letzter Eintrag, der während der Anleitung per Siri ankam
+
+function loadSiriStep() {
+  const saved = JSON.parse(idStore.getItem(SIRI_KEY) ?? "null");
+  return saved && Date.now() - saved.at < SIRI_KEEP_MS && siriGuide[saved.step] ? saved.step : null;
+}
+
+function openSiriStep(step) {
+  siriStep = step;
+  view = "siri";
+  idStore.setItem(SIRI_KEY, JSON.stringify({ step, at: Date.now() }));
+  renderSiri();
+  window.scrollTo(0, 0);
+}
+
+function closeSiri(to) {
+  idStore.removeItem(SIRI_KEY);
+  siriArrived = null;
+  view = to;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function siriResult() {
+  if (!siriArrived) return `<p class="siri-wait muted">Warte auf deinen ersten Eintrag …</p>`;
+  if (siri.isPlaceholder(siriArrived)) {
+    return `<p class="siri-bad"><b>Fast!</b> Angekommen ist nur das Wort ${siri.PLACEHOLDER}. Deine Antwort fehlt noch im Text.</p>
+      <button type="button" class="soft" id="siriFix">Zeig mir den Schritt</button>`;
+  }
+  return `<p class="siri-ok"><b>✓ Es klappt!</b> „${esc(siri.tidySpoken(siriArrived).text)}“ steht auf eurem Zettel.</p>`;
+}
+
+function showSiriResult() {
+  const el = document.getElementById("siriResult");
+  if (!el) return;
+  el.innerHTML = siriResult();
+  document.getElementById("siriFix")?.addEventListener("click", () => {
+    store.deleteItem(me.coupleId, siriArrived.id).catch(console.error);   // „HIER“ will niemand kaufen
+    siriArrived = null;
+    openSiriStep(siriGuide.findIndex(g => g.title === "Deine Antwort einsetzen"));
+  });
+}
+
 function renderSiri() {
-  const copyRow = (key, label) => `<button type="button" class="soft copy" data-copy="${key}">${label}</button>`;
+  const g = siriGuide[siriStep];
+  const last = siriStep === siriGuide.length - 1;
+  // Der Knopf steht direkt beim ersten Punkt, zu dem er gehört.
+  const button = g.copy ? `<button type="button" class="soft copy" data-copy="${g.copy[0]}">${g.copy[1]}</button>`
+    : g.open ? `<a class="button soft copy" href="shortcuts://create-shortcut">Kurzbefehle öffnen</a>` : "";
   $app.innerHTML = `
     ${banner()}
-    <h1>Einkaufszettel mit Siri</h1>
-    <p class="muted">Einmal einrichten, dauert etwa drei Minuten. Jede Person macht das auf dem eigenen iPhone.</p>
-    <div class="card">
-      <ol class="steps" id="siriSteps">
-        <li><b>Neuen Kurzbefehl anlegen</b>
-          Öffne die App „Kurzbefehle“ und tippe oben rechts auf <em>+</em>. Nenne ihn oben <em>${siri.SHORTCUT_NAME}</em>. Auf diesen Namen hört Siri.</li>
-        <li><b>Aktion „Nach Eingabe fragen“</b>
-          Suche die Aktion und füge sie hinzu. Als Frage trägst du ein: <em>Was fehlt?</em></li>
-        <li><b>Aktion „Text“</b>
-          Füge sie darunter hinzu und setze diesen Text ein:
-          ${copyRow("text", "Text kopieren")}
-          Tippe dann doppelt auf das Wort <em>${siri.PLACEHOLDER}</em>, wähle über der Tastatur <em>Variable auswählen</em> und tippe auf das Ergebnis von „Nach Eingabe fragen“. Die Anführungszeichen links und rechts müssen stehen bleiben.</li>
-        <li><b>Aktion „Inhalte von URL abrufen“</b>
-          Füge sie darunter hinzu und setze als URL diese Adresse ein:
-          ${copyRow("url", "Adresse kopieren")}
-          Öffne in der Aktion die weiteren Optionen (Pfeil oder „Mehr anzeigen“) und stelle ein: Methode <em>POST</em>, Haupttext <em>Datei</em>, und als Datei das Ergebnis von „Text“.</li>
-        <li><b>Einmal ausprobieren</b>
-          Tippe unten auf das Abspielen-Symbol, gib etwas ein und erlaube die Verbindung. Der Eintrag erscheint sofort im Tab „Einkauf“.</li>
-      </ol>
+    <div class="guide-head">
+      <span class="muted small">Siri einrichten · Schritt ${siriStep + 1} von ${siriGuide.length}</span>
+      <button type="button" class="guide-close" id="siriClose">Schließen</button>
     </div>
+    <div class="guide-progress"><span style="width:${(siriStep + 1) / siriGuide.length * 100}%"></span></div>
+    <h1 class="guide-title">${g.title}</h1>
+    ${g.image}
     <div class="card">
-      <strong>So benutzt du es</strong>
-      <p>„Hey Siri, ${siri.SHORTCUT_NAME}.“<br>„Was fehlt?“<br>„Klopapier.“</p>
+      <ol class="steps" id="siriSteps">${g.steps.map((t, i) => `<li><span>${t}</span>${i ? "" : button}</li>`).join("")}</ol>
+      ${g.test ? `<div id="siriResult" aria-live="polite"></div>` : ""}
     </div>
-    <p class="tip">Teile den fertigen Kurzbefehl mit niemandem. In der Adresse steckt der Schlüssel zu euren Daten. Wenn ihr euch neu koppelt, müssen Text und Adresse einmal neu hinein.</p>
-    <button class="ghost" id="backSettings">Zurück</button>
+    ${g.tip ? `<p class="tip">${g.tip}</p>` : ""}
+    <div class="guide-nav">
+      <button type="button" id="siriBack" ${siriStep ? "" : "disabled"}>Zurück</button>
+      <button type="button" class="primary" id="siriNext">${last ? "Zum Einkaufszettel" : "Weiter"}</button>
+    </div>
+    ${siriStep === 0 ? `<p class="muted small center">Die Bilder sind nachgezeichnet. Je nach iOS-Version sieht es bei dir etwas anders aus.</p>` : ""}
     ${tabBar()}`;
   const values = { text: siri.shortcutText(me.name), url: siri.shortcutUrl(me.coupleId) };
   $app.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
@@ -1481,7 +1524,10 @@ function renderSiri() {
       box.select();
     }
   });
-  document.getElementById("backSettings").onclick = () => { view = "settings"; render(); window.scrollTo(0, 0); };
+  if (g.test) showSiriResult();
+  document.getElementById("siriBack").onclick = () => openSiriStep(siriStep - 1);
+  document.getElementById("siriNext").onclick = () => last ? closeSiri("shop") : openSiriStep(siriStep + 1);
+  document.getElementById("siriClose").onclick = () => closeSiri("settings");
   bindTabBar();
 }
 
@@ -1594,11 +1640,13 @@ function start() {
   unsub.push(store.watchItems(me.coupleId, (list) => {
     items = list.map(i => {
       if (!siri.isSpoken(i)) return i;
+      siriArrived = i;
       const patch = siri.tidySpoken(i);
       store.completeItem(me.coupleId, i.id, patch).catch(console.error);
       return { ...i, ...patch };
     });
     render();
+    if (view === "siri") showSiriResult();
   }));
 }
 
@@ -1621,6 +1669,8 @@ document.addEventListener("visibilitychange", () => {
 if (pendingJoin && me.name && me.memberId && me.coupleId !== pendingJoin) {
   await join(pendingJoin);
 } else if (me.coupleId) {
+  siriStep = loadSiriStep() ?? 0;
+  if (siriStep) view = "siri";   // mitten in der Anleitung: dort weitermachen
   start();
 } else {
   render();
