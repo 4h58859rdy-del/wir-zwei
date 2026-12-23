@@ -109,6 +109,27 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
+  // Essen: foodprefs/{memberId} = Quiz-Antworten, mealplans/{weekKey} = { days: { "1": recipeId } }
+  async saveFoodPrefs(coupleId, memberId, prefs) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "foodprefs", memberId), prefs);
+  }
+
+  watchFoodPrefs(coupleId, cb) {
+    return this.fb.onSnapshot(this.fb.collection(this.db, "couples", coupleId, "foodprefs"),
+      (snap) => cb(Object.fromEntries(snap.docs.map(d => [d.id, d.data()]))),
+      (err) => console.error(err));
+  }
+
+  async saveMealPlan(coupleId, week, days) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealplans", week), { days });
+  }
+
+  watchMealPlan(coupleId, week, cb) {
+    return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId, "mealplans", week),
+      (snap) => cb(snap.exists() ? snap.data().days || {} : null),
+      (err) => console.error(err));
+  }
+
   // Gewichte pro Person: weights/{memberId} = { w: { "Beinpresse": 45, … } }
   async saveWeights(coupleId, memberId, w) {
     await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "weights", memberId), { w });
@@ -166,7 +187,7 @@ class LocalStore {
 
   read() {
     const db = JSON.parse(localStorage.getItem(LKEY) || "{}");
-    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {}; db.weights ??= {};
+    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {}; db.weights ??= {}; db.foodprefs ??= {}; db.mealplans ??= {};
     return db;
   }
 
@@ -255,6 +276,28 @@ class LocalStore {
     return this.listen(() => cb(Object.fromEntries(Object.entries(this.read().plans)
       .filter(([k]) => k.startsWith(coupleId + "/"))
       .map(([k, v]) => [k.slice(coupleId.length + 1), v]))));
+  }
+
+  async saveFoodPrefs(coupleId, memberId, prefs) {
+    const db = this.read();
+    db.foodprefs[`${coupleId}/${memberId}`] = prefs;
+    this.write(db);
+  }
+
+  watchFoodPrefs(coupleId, cb) {
+    return this.listen(() => cb(Object.fromEntries(Object.entries(this.read().foodprefs)
+      .filter(([k]) => k.startsWith(coupleId + "/"))
+      .map(([k, v]) => [k.slice(coupleId.length + 1), v]))));
+  }
+
+  async saveMealPlan(coupleId, week, days) {
+    const db = this.read();
+    db.mealplans[`${coupleId}/${week}`] = days;
+    this.write(db);
+  }
+
+  watchMealPlan(coupleId, week, cb) {
+    return this.listen(() => cb(this.read().mealplans[`${coupleId}/${week}`] ?? null));
   }
 
   async saveWeights(coupleId, memberId, w) {

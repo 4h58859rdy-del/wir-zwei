@@ -41,6 +41,21 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /foodprefs/{memberId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.diet is string
+                              && request.resource.data.dislikes is list
+                              && request.resource.data.dislikes.size() <= 100;
+        allow delete: if false;
+      }
+
+      match /mealplans/{week} {
+        allow read: if true;
+        allow create, update: if request.resource.data.days is map
+                              && request.resource.data.days.size() <= 7;
+        allow delete: if false;
+      }
+
       match /weights/{memberId} {
         allow read: if true;
         allow create, update: if request.resource.data.w is map

@@ -166,3 +166,25 @@ button.wide { width: 100%; margin-top: 12px; }
 .kg-input.bump { animation: bump .5s; }
 @keyframes bump { 0% { background: color-mix(in srgb, var(--pink) 30%, transparent); } 100% { background: var(--bg); } }
 button.adj { padding: 5px 10px; font-size: 13px; border-radius: 99px; background: var(--line); color: var(--text); }
+
+/* Essen */
+.tabbar { gap: 0; padding-left: 2px; padding-right: 2px; }
+.tabbar button { padding: 6px 2px; font-size: 21px; }
+.tabbar button span { font-size: 11px; white-space: nowrap; }
+.who .adj { margin-left: auto; }
+.card.meal { padding: 12px 14px; }
+.card.meal.is-today { border-color: var(--orange); }
+.meal-head { display: flex; align-items: center; gap: 10px; }
+.meal-title { flex: 1; background: transparent; padding: 0; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.meal-title b { font-size: 16px; }
+.icon-btn { background: var(--line); border-radius: 50%; width: 40px; height: 40px; padding: 0; font-size: 18px; flex-shrink: 0; }
+.meal-body { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.steps { padding-left: 20px; margin: 6px 0; font-size: 15px; }
+.steps li { margin: 4px 0; }
+.radios { display: grid; gap: 8px; margin-top: 8px; }
+.radios label { display: flex; align-items: center; gap: 10px; }
+.radios input { width: 20px; height: 20px; accent-color: var(--pink); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chip { padding: 8px 12px; border-radius: 99px; font-size: 15px; background: var(--bg); border: 1px solid var(--line); }
+.chip.like { background: color-mix(in srgb, var(--green) 18%, transparent); border-color: var(--green); }
+.chip.dislike { background: color-mix(in srgb, #d33 14%, transparent); border-color: #d33; text-decoration: line-through; }

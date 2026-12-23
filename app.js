@@ -2,6 +2,8 @@ import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { FIGURES, figureFor } from "./figures.js";
 import * as geo from "./location.js";
+import { ING, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
+  amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
 
@@ -47,7 +49,12 @@ let sharingLocation = false;   // nur dieses Handy, siehe loadSharing()
 let stopGeo = null;
 let plans = {};                // { memberId: { days: { "1": {title, notes} } } }
 let workouts = [];
-let weights = {};              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
+let weights = {};
+let foodPrefs = {};            // { memberId: { diet, likes, dislikes, allergies } }
+let mealPlan = null;           // { "1": recipeId, … } für diese Woche
+let currentWeek = weekKey();
+let openRecipes = new Set();
+let have = {};                 // Einkaufsliste aus dem Plan: { key: true } = haben wir schon              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
 let view = "today";           // "today" | "shop" | "settings"
 let today = dayKey();
@@ -87,6 +94,12 @@ function render() {
   if (view === "settings") return renderSettings();
   if (view === "shop") return renderShopping();
   if (view === "training") return renderTraining();
+  if (view === "food") return renderFood();
+  if (view === "food-shop") return renderFoodShop();
+  if (view === "quiz") {
+    if (!document.getElementById("quizForm")) renderQuiz();
+    return;
+  }
   if (view === "plan-edit") {
     // Editor nicht neu zeichnen, während getippt wird.
     if (!document.getElementById("planForm")) renderPlanEditor();
@@ -100,6 +113,7 @@ function tabBar() {
   return `
     <nav class="tabbar">
       <button data-view="today" class="${view === "today" ? "on" : ""}">💡<span>Heute</span></button>
+      <button data-view="food" class="${["food", "quiz", "food-shop"].includes(view) ? "on" : ""}">🍽️<span>Essen</span></button>
       <button data-view="shop" class="${view === "shop" ? "on" : ""}">🛒<span>Einkauf${open ? ` (${open})` : ""}</span></button>
       <button data-view="training" class="${view === "training" || view === "plan-edit" ? "on" : ""}">🏋️<span>Training</span></button>
       <button data-view="settings" class="${view === "settings" ? "on" : ""}">⚙️<span>Mehr</span></button>
@@ -409,6 +423,212 @@ async function setSharing(on) {
   render();
 }
 
+// ------------------------------------------------------------------ Essen
+
+function profiles() {
+  return Object.values(foodPrefs);
+}
+
+function renderFood() {
+  const p = partner();
+  const people = [{ id: me.memberId, name: me.name, mine: true }, { id: p.id, name: p.name }];
+  const quizDone = (id) => !!foodPrefs[id];
+
+  const quizCard = `
+    <div class="card">
+      <strong>Geschmacks-Quiz</strong>
+      <p class="muted small">Damit nur Essen vorgeschlagen wird, das euch beiden schmeckt. Was eine Person nicht mag, kommt nicht auf den Plan.</p>
+      ${people.map(x => `
+        <div class="who">${avatar(x.name, "sm")} ${esc(x.name)}:
+          <strong>${quizDone(x.id) ? "✓ erledigt" : "noch offen"}</strong>
+          ${x.mine ? `<button class="adj" id="startQuiz">${quizDone(x.id) ? "Ändern" : "Quiz starten"}</button>` : ""}
+        </div>`).join("")}
+    </div>`;
+
+  const WD = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+  const todayWd = isoWeekday();
+  const planHtml = mealPlan ? WD.map((name, i) => {
+    const d = i + 1;
+    const r = recipeById(mealPlan[d]);
+    if (!r) return "";
+    const fits = allowed(r, profiles());
+    const isOpen = openRecipes.has(d);
+    return `
+      <article class="card meal ${d === todayWd ? "is-today" : ""}">
+        <div class="meal-head">
+          <span class="emoji">${r.emoji}</span>
+          <button class="meal-title" data-day="${d}">
+            <span class="muted small">${name}${d === todayWd ? " · heute" : ""}</span>
+            <b>${esc(r.title)}</b>
+            <span class="muted small">⏱ ${r.minutes} Min. · 💪 ${r.protein} g Eiweiß pro Person${fits ? "" : " · ⚠️ passt nicht mehr zum Quiz"}</span>
+          </button>
+          <button class="icon-btn" data-reroll="${d}" aria-label="Anderes Gericht">🔀</button>
+        </div>
+        ${isOpen ? `
+          <div class="meal-body">
+            <strong class="small">Zutaten für 2</strong>
+            ${(() => {
+              const ad = adaptIngredients(r, profiles());
+              return `<ul class="exercises">${ad.list.map(x => `<li>${esc(x.name)}${amountText(x) ? ` · ${esc(amountText(x))}` : ""}</li>`).join("")}</ul>
+                ${ad.left.length ? `<p class="muted small">Weggelassen: ${esc(ad.left.join(", "))}</p>` : ""}`;
+            })()}
+            <strong class="small">So geht's</strong>
+            <ol class="steps">${r.steps.map(st => `<li>${esc(st)}</li>`).join("")}</ol>
+          </div>` : ""}
+      </article>`;
+  }).join("") : "";
+
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top">
+      <div>
+        <div class="muted small">Gesund & eiweißreich</div>
+        <h1>Essen diese Woche</h1>
+      </div>
+    </header>
+    ${quizCard}
+    ${mealPlan ? `
+      ${planHtml}
+      <button class="primary wide" id="toShop">🛒 Einkaufsliste für die Woche</button>
+      <button class="ghost" id="newPlan">Ganze Woche neu planen</button>` : `
+      <button class="primary wide" id="newPlan">Wochenplan erstellen</button>
+      ${profiles().length < 2 ? `<p class="muted small center">Tipp: Wenn ihr beide das Quiz macht, passt der Plan besser.</p>` : ""}`}
+    ${tabBar()}`;
+
+  document.getElementById("startQuiz")?.addEventListener("click", () => { view = "quiz"; render(); window.scrollTo(0, 0); });
+  document.getElementById("newPlan").onclick = () => {
+    if (mealPlan && !confirm("Ganze Woche neu planen?")) return;
+    const days = makeWeekPlan(profiles());
+    if (!Object.keys(days).length) { errorText = "Mit euren Angaben passt kein Rezept. Vielleicht im Quiz etwas lockerer sein?"; return render(); }
+    mealPlan = days;
+    openRecipes = new Set();
+    render();
+    store.saveMealPlan(me.coupleId, currentWeek, days).catch(fail);
+  };
+  document.getElementById("toShop")?.addEventListener("click", () => { view = "food-shop"; have = {}; render(); window.scrollTo(0, 0); });
+  $app.querySelectorAll(".meal-title").forEach(b => b.onclick = () => {
+    const d = Number(b.dataset.day);
+    openRecipes.has(d) ? openRecipes.delete(d) : openRecipes.add(d);
+    render();
+  });
+  $app.querySelectorAll("[data-reroll]").forEach(b => b.onclick = () => {
+    const d = b.dataset.reroll;
+    const r = pickRecipe(profiles(), Object.values(mealPlan));
+    if (!r) return;
+    mealPlan = { ...mealPlan, [d]: r.id };
+    render();
+    store.saveMealPlan(me.coupleId, currentWeek, mealPlan).catch(fail);
+  });
+  bindTabBar();
+}
+
+function renderQuiz() {
+  const mine = foodPrefs[me.memberId] ?? { diet: "alles", likes: [], dislikes: [], allergies: [] };
+  const state = (k) => mine.likes.includes(k) ? "like" : mine.dislikes.includes(k) ? "dislike" : "";
+  const label = { "": "", like: "👍", dislike: "👎" };
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Was magst du?</h1></header>
+    <form id="quizForm">
+      <div class="card">
+        <strong>So geht's</strong>
+        <p class="muted small">Tippe einmal = 👎 mag ich nicht, zweimal = 👍 mag ich sehr, dreimal = egal. Alles ohne Markierung ist okay.</p>
+      </div>
+      <div class="card">
+        <strong>Wie isst du?</strong>
+        <div class="radios">
+          ${DIETS.map(d => `<label><input type="radio" name="diet" value="${d.id}" ${mine.diet === d.id ? "checked" : ""}> ${esc(d.label)}</label>`).join("")}
+        </div>
+      </div>
+      ${QUIZ_SECTIONS.map(sec => `
+        <div class="card">
+          <strong>${esc(sec.title)}</strong>
+          ${sec.hint ? `<p class="muted small">${esc(sec.hint)}</p>` : ""}
+          <div class="chips">
+            ${Object.entries(ING).filter(([, v]) => v.quiz === sec.id && !v.alias).map(([k, v]) =>
+              `<button type="button" class="chip ${state(k)}" data-k="${k}">${label[state(k)]} ${esc(v.name.replace(/ \(.*\)/, ""))}</button>`).join("")}
+          </div>
+        </div>`).join("")}
+      <div class="card">
+        <strong>Allergien & Unverträglichkeiten</strong>
+        <div class="radios">
+          ${ALLERGIES.map(a => `<label><input type="checkbox" name="allergy" value="${a.id}" ${mine.allergies.includes(a.id) ? "checked" : ""}> ${esc(a.label)}</label>`).join("")}
+        </div>
+      </div>
+      <button class="primary wide">Speichern</button>
+      <button type="button" class="ghost" id="cancelQuiz">Abbrechen</button>
+    </form>
+    ${tabBar()}`;
+
+  $app.querySelectorAll(".chip").forEach(c => c.onclick = () => {
+    const next = { "": "dislike", dislike: "like", like: "" }[c.classList.contains("like") ? "like" : c.classList.contains("dislike") ? "dislike" : ""];
+    c.classList.remove("like", "dislike");
+    if (next) c.classList.add(next);
+    c.textContent = `${label[next]} ${ING[c.dataset.k].name.replace(/ \(.*\)/, "")}`.trim();
+  });
+  document.getElementById("cancelQuiz").onclick = () => { view = "food"; render(); };
+  document.getElementById("quizForm").onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const prefs = {
+      diet: String(f.get("diet") ?? "alles"),
+      likes: [...$app.querySelectorAll(".chip.like")].map(c => c.dataset.k),
+      dislikes: [...$app.querySelectorAll(".chip.dislike")].map(c => c.dataset.k),
+      allergies: f.getAll("allergy").map(String),
+      at: Date.now(),
+    };
+    foodPrefs = { ...foodPrefs, [me.memberId]: prefs };
+    view = "food";
+    render();
+    window.scrollTo(0, 0);
+    store.saveFoodPrefs(me.coupleId, me.memberId, prefs).catch(fail);
+  };
+  bindTabBar();
+}
+
+function renderFoodShop() {
+  const list = shoppingFor(Object.values(mealPlan ?? {}), profiles());
+  const onList = (name) => items.some(i => !i.done && i.text.toLowerCase().startsWith(name.toLowerCase()));
+  for (const x of list) if (have[x.key] === undefined) have[x.key] = !!x.pantry || onList(x.name);
+  const toBuy = list.filter(x => !have[x.key]);
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Einkauf für die Woche</h1></header>
+    <p class="muted small">Hake ab, was ihr schon zu Hause habt. Der Rest kommt auf euren gemeinsamen Einkaufszettel.</p>
+    <ul class="list">
+      ${list.map(x => `
+        <li class="${have[x.key] ? "done" : ""}">
+          <label>
+            <input type="checkbox" data-k="${x.key}" ${have[x.key] ? "checked" : ""}>
+            <span class="text">${esc(x.name)}</span>
+          </label>
+          <span class="muted small">${esc(amountText(x))}${onList(x.name) ? " · steht schon drauf" : x.pantry ? " · Vorrat" : ""}</span>
+        </li>`).join("")}
+    </ul>
+    <p class="muted small">Abgehakt = haben wir schon</p>
+    <button class="primary wide" id="addToList" ${toBuy.length ? "" : "disabled"}>${toBuy.length} Sachen auf den Einkaufszettel</button>
+    <button class="ghost" id="backFood">Zurück zum Plan</button>
+    ${tabBar()}`;
+  $app.querySelectorAll(".list input[type=checkbox]").forEach(cb => cb.onchange = () => {
+    have[cb.dataset.k] = cb.checked;
+    render();
+  });
+  document.getElementById("backFood").onclick = () => { view = "food"; render(); };
+  document.getElementById("addToList").onclick = () => {
+    const now = Date.now();
+    const newItems = toBuy.map((x, n) => ({
+      id: randomId(12), text: `${x.name}${amountText(x) ? ` – ${amountText(x)}` : ""}`.slice(0, 80),
+      done: false, by: me.name, at: now + n,
+    }));
+    items = [...items, ...newItems];
+    newItems.forEach(it => store.addItem(me.coupleId, it).catch(fail));
+    view = "shop";
+    render();
+    window.scrollTo(0, 0);
+  };
+  bindTabBar();
+}
+
 // ------------------------------------------------------------------ Training
 
 function planDay(memberId, wd) {
@@ -674,6 +894,9 @@ function start() {
   }));
   unsub.push(store.watchPlans(me.coupleId, (p) => { plans = p; render(); }));
   unsub.push(store.watchWorkouts(me.coupleId, today, (w) => { workouts = w; render(); }));
+  currentWeek = weekKey();
+  unsub.push(store.watchFoodPrefs(me.coupleId, (fp) => { foodPrefs = fp; render(); }));
+  unsub.push(store.watchMealPlan(me.coupleId, currentWeek, (days) => { mealPlan = days; render(); }));
   unsub.push(store.watchWeights(me.coupleId, (w) => {
     weights = w;
     // Nicht neu zeichnen, während jemand gerade ein Gewicht eintippt.
@@ -695,7 +918,7 @@ function start() {
 document.addEventListener("visibilitychange", () => {
   if (!me.coupleId) return;
   if (document.visibilityState === "visible") {
-    if (dayKey() !== today) start();
+    if (dayKey() !== today || weekKey() !== currentWeek) start();
     else if (sharingLocation && !stopGeo) startLocation();
   } else {
     stopGeo?.();          // im Hintergrund nicht orten
