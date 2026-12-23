@@ -120,13 +120,15 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
-  async saveMealPlan(coupleId, week, days) {
-    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealplans", week), { days });
+  // plan = { days, accepted, shopped }, jeweils nach Wochentag. Ohne replace werden nur
+  // die genannten Tage geändert, damit ihr gleichzeitig auswählen könnt.
+  async saveMealPlan(coupleId, week, plan, replace = false) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealplans", week), plan, { merge: !replace });
   }
 
   watchMealPlan(coupleId, week, cb) {
     return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId, "mealplans", week),
-      (snap) => cb(snap.exists() ? snap.data().days || {} : null),
+      (snap) => cb(snap.exists() ? snap.data() : null),
       (err) => console.error(err));
   }
 
@@ -290,14 +292,24 @@ class LocalStore {
       .map(([k, v]) => [k.slice(coupleId.length + 1), v]))));
   }
 
-  async saveMealPlan(coupleId, week, days) {
+  // Ältere Testdaten enthielten nur die Tage selbst.
+  mealPlanOf(db, key) {
+    const v = db.mealplans[key];
+    return v && !v.days ? { days: v } : v ?? null;
+  }
+
+  async saveMealPlan(coupleId, week, plan, replace = false) {
     const db = this.read();
-    db.mealplans[`${coupleId}/${week}`] = days;
+    const key = `${coupleId}/${week}`;
+    const old = replace ? {} : this.mealPlanOf(db, key) ?? {};
+    const next = { ...old };
+    for (const [k, v] of Object.entries(plan)) next[k] = { ...(old[k] ?? {}), ...v };
+    db.mealplans[key] = next;
     this.write(db);
   }
 
   watchMealPlan(coupleId, week, cb) {
-    return this.listen(() => cb(this.read().mealplans[`${coupleId}/${week}`] ?? null));
+    return this.listen(() => cb(this.mealPlanOf(this.read(), `${coupleId}/${week}`)));
   }
 
   async saveWeights(coupleId, memberId, w) {

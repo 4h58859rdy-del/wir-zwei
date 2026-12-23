@@ -52,6 +52,9 @@ let workouts = [];
 let weights = {};
 let foodPrefs = {};            // { memberId: { diet, likes, dislikes, allergies } }
 let mealPlan = null;           // { "1": recipeId, … } für diese Woche
+let accepted = {};             // { "1": true } = Gericht ausgewählt
+let shopped = {};              // { "1": recipeId } = Zutaten stehen schon auf dem Zettel
+let seenMeals = new Set();     // schon gezeigte Gerichte, damit wirklich Neues kommt
 let currentWeek = weekKey();
 let openRecipes = new Set();
 let have = {};                 // Einkaufsliste aus dem Plan: { key: true } = haben wir schon              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
@@ -440,6 +443,40 @@ function profiles() {
   return Object.values(foodPrefs);
 }
 
+const planDays = () => Object.keys(mealPlan ?? {}).filter(d => recipeById(mealPlan[d]));
+const takenDays = () => planDays().filter(d => accepted[d]);
+const openDays = () => planDays().filter(d => !accepted[d]);
+/** Ausgewählte Tage, deren Zutaten noch nicht auf dem Einkaufszettel stehen. */
+const daysToShop = () => takenDays().filter(d => shopped[d] !== mealPlan[d]);
+
+/** Neue Vorschläge für die genannten Tage. Ausgewählte Gerichte bleiben unberührt. */
+function suggestMeals(days) {
+  planDays().forEach(d => seenMeals.add(mealPlan[d]));
+  const patch = {};
+  for (const d of days) {
+    const inPlan = [...Object.values(mealPlan), ...Object.values(patch)];
+    let r = pickRecipe(profiles(), [...seenMeals, ...inPlan]);
+    if (r && (seenMeals.has(r.id) || inPlan.includes(r.id))) {
+      // Alles schon einmal gezeigt: von vorn, aber nichts doppelt in der Woche.
+      seenMeals = new Set();
+      r = pickRecipe(profiles(), inPlan);
+      if (inPlan.includes(r.id)) r = null;
+    }
+    if (!r) break;
+    patch[d] = r.id;
+    seenMeals.add(r.id);
+  }
+  if (!Object.keys(patch).length) {
+    errorText = "Mehr passende Gerichte gibt es gerade nicht. Lockert im Quiz etwas auf, dann kommen neue dazu.";
+    return render();
+  }
+  errorText = "";
+  Object.keys(patch).forEach(d => openRecipes.delete(Number(d)));
+  mealPlan = { ...mealPlan, ...patch };
+  render();
+  store.saveMealPlan(me.coupleId, currentWeek, { days: patch }).catch(fail);
+}
+
 function renderFood() {
   const p = partner();
   const people = [{ id: me.memberId, name: me.name, mine: true }, { id: p.id, name: p.name }];
@@ -465,7 +502,7 @@ function renderFood() {
     const fits = allowed(r, profiles());
     const isOpen = openRecipes.has(d);
     return `
-      <article class="card meal ${d === todayWd ? "is-today" : ""}">
+      <article class="card meal ${accepted[d] ? "is-taken" : ""}" data-meal="${d}">
         <div class="meal-head">
           <span class="emoji">${r.emoji}</span>
           <button class="meal-title" data-day="${d}">
@@ -473,8 +510,12 @@ function renderFood() {
             <b>${esc(r.title)}</b>
             <span class="muted small">⏱ ${r.minutes} Min. · 💪 ${r.protein} g Eiweiß pro Person${fits ? "" : " · ⚠️ passt nicht mehr zum Quiz"}</span>
           </button>
-          <button class="icon-btn" data-reroll="${d}" aria-label="Anderes Gericht">${ICONS.shuffle}</button>
         </div>
+        <div class="meal-actions">
+          <button class="take ${accepted[d] ? "on" : ""}" data-take="${d}" aria-pressed="${!!accepted[d]}">${accepted[d] ? "✓ Ausgewählt" : "Nehmen"}</button>
+          ${accepted[d] ? "" : `<button class="other" data-reroll="${d}">${ICONS.shuffle} Anderes</button>`}
+        </div>
+        ${accepted[d] && shopped[d] === r.id ? `<p class="muted small">Zutaten stehen auf dem Einkaufszettel.</p>` : ""}
         ${isOpen ? `
           <div class="meal-body">
             <strong class="small">Zutaten für 2</strong>
@@ -489,6 +530,11 @@ function renderFood() {
       </article>`;
   }).join("") : "";
 
+  const nDays = planDays().length;
+  const nTaken = takenDays().length;
+  const nOpen = nDays - nTaken;
+  const nShop = daysToShop().length;
+
   $app.innerHTML = `
     ${banner()}
     <header class="top">
@@ -499,8 +545,16 @@ function renderFood() {
     </header>
     ${quizCard}
     ${mealPlan ? `
+      <div class="card progress-card">
+        <strong>${nTaken === nDays ? "Eure Woche ist voll 🎉" : `${nTaken} von ${nDays} Tagen ausgewählt`}</strong>
+        <div class="progress"><span style="width:${nDays ? Math.round(nTaken / nDays * 100) : 0}%"></span></div>
+        <p class="muted small">Nehmt, was euch gefällt. Für den Rest holt ihr neue Vorschläge, bis die Woche voll ist.</p>
+      </div>
       ${planHtml}
-      <button class="primary wide" id="toShop">🛒 Einkaufsliste für die Woche</button>
+      ${nOpen ? `<button class="wide suggest" id="suggestOpen">${ICONS.shuffle} Neue Vorschläge für ${nOpen === 1 ? "den offenen Tag" : `${nOpen} offene Tage`}</button>` : ""}
+      <button class="primary wide" id="toShop" ${nShop ? "" : "disabled"}>${nShop
+        ? `Zutaten von ${nShop} ${nShop === 1 ? "Gericht" : "Gerichten"} einkaufen`
+        : nTaken ? "Alles steht auf dem Einkaufszettel" : "Erst Gerichte auswählen"}</button>
       <button class="ghost" id="newPlan">Ganze Woche neu planen</button>` : `
       <button class="primary wide" id="newPlan">Wochenplan erstellen</button>
       ${profiles().length < 2 ? `<p class="muted small center">Tipp: Wenn ihr beide das Quiz macht, passt der Plan besser.</p>` : ""}`}
@@ -508,13 +562,16 @@ function renderFood() {
 
   document.getElementById("startQuiz")?.addEventListener("click", () => { view = "quiz"; render(); window.scrollTo(0, 0); });
   document.getElementById("newPlan").onclick = () => {
-    if (mealPlan && !confirm("Ganze Woche neu planen?")) return;
+    if (mealPlan && !confirm("Ganze Woche neu planen? Eure Auswahl geht dabei verloren. Der Einkaufszettel bleibt, wie er ist.")) return;
     const days = makeWeekPlan(profiles());
     if (!Object.keys(days).length) { errorText = "Mit euren Angaben passt kein Rezept. Vielleicht im Quiz etwas lockerer sein?"; return render(); }
     mealPlan = days;
+    accepted = {};
+    shopped = {};
+    seenMeals = new Set();
     openRecipes = new Set();
     render();
-    store.saveMealPlan(me.coupleId, currentWeek, days).catch(fail);
+    store.saveMealPlan(me.coupleId, currentWeek, { days, accepted, shopped }, true).catch(fail);
   };
   document.getElementById("toShop")?.addEventListener("click", () => { view = "food-shop"; have = {}; render(); window.scrollTo(0, 0); });
   $app.querySelectorAll(".meal-title").forEach(b => b.onclick = () => {
@@ -522,13 +579,18 @@ function renderFood() {
     openRecipes.has(d) ? openRecipes.delete(d) : openRecipes.add(d);
     render();
   });
-  $app.querySelectorAll("[data-reroll]").forEach(b => b.onclick = () => {
-    const d = b.dataset.reroll;
-    const r = pickRecipe(profiles(), Object.values(mealPlan));
-    if (!r) return;
-    mealPlan = { ...mealPlan, [d]: r.id };
+  $app.querySelectorAll("[data-reroll]").forEach(b => b.onclick = () => suggestMeals([b.dataset.reroll]));
+  $app.querySelectorAll("[data-take]").forEach(b => b.onclick = () => {
+    const d = b.dataset.take;
+    const on = !accepted[d];
+    accepted = { ...accepted, [d]: on };
     render();
-    store.saveMealPlan(me.coupleId, currentWeek, mealPlan).catch(fail);
+    store.saveMealPlan(me.coupleId, currentWeek, { accepted: { [d]: on } }).catch(fail);
+  });
+  document.getElementById("suggestOpen")?.addEventListener("click", () => {
+    const first = openDays()[0];
+    suggestMeals(openDays());
+    $app.querySelector(`[data-meal="${first}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
   bindTabBar();
 }
@@ -598,13 +660,17 @@ function renderQuiz() {
 }
 
 function renderFoodShop() {
-  const list = shoppingFor(Object.values(mealPlan ?? {}), profiles());
-  const onList = (name) => items.some(i => !i.done && i.text.toLowerCase().startsWith(name.toLowerCase()));
-  for (const x of list) if (have[x.key] === undefined) have[x.key] = !!x.pantry || onList(x.name);
+  const days = daysToShop();
+  const list = shoppingFor(days.map(d => mealPlan[d]), profiles());
+  // Steht die Zutat schon offen auf dem Zettel? Dann wird die Menge dort erhöht.
+  const onList = (x) => items.find(i => !i.done
+    && (i.text.toLowerCase() === x.name.toLowerCase() || i.text.toLowerCase().startsWith(`${x.name.toLowerCase()} – `)));
+  for (const x of list) if (have[x.key] === undefined) have[x.key] = !!x.pantry;
   const toBuy = list.filter(x => !have[x.key]);
   $app.innerHTML = `
     ${banner()}
-    <header class="top"><h1>Einkauf für die Woche</h1></header>
+    <header class="top"><h1>Zutaten einkaufen</h1></header>
+    <p class="muted small">Für ${days.map(d => esc(recipeById(mealPlan[d]).title)).join(", ")}.</p>
     <p class="muted small">Hake ab, was ihr schon zu Hause habt. Der Rest kommt auf euren gemeinsamen Einkaufszettel.</p>
     <ul class="list">
       ${list.map(x => `
@@ -613,11 +679,12 @@ function renderFoodShop() {
             <input type="checkbox" data-k="${x.key}" ${have[x.key] ? "checked" : ""}>
             <span class="text">${esc(x.name)}</span>
           </label>
-          <span class="muted small">${esc(amountText(x))}${onList(x.name) ? " · steht schon drauf" : x.pantry ? " · Vorrat" : ""}</span>
+          <span class="muted small">${esc(amountText(x))}${onList(x) ? " · kommt dazu" : x.pantry ? " · Vorrat" : ""}</span>
         </li>`).join("")}
     </ul>
     <p class="muted small">Abgehakt = haben wir schon</p>
-    <button class="primary wide" id="addToList" ${toBuy.length ? "" : "disabled"}>${toBuy.length} Sachen auf den Einkaufszettel</button>
+    <button class="primary wide" id="addToList" ${days.length ? "" : "disabled"}>${toBuy.length
+      ? `${toBuy.length} ${toBuy.length === 1 ? "Sache" : "Sachen"} auf den Einkaufszettel` : "Fertig, wir haben alles da"}</button>
     <button class="ghost" id="backFood">Zurück zum Plan</button>
     ${tabBar()}`;
   $app.querySelectorAll(".list input[type=checkbox]").forEach(cb => cb.onchange = () => {
@@ -627,12 +694,20 @@ function renderFoodShop() {
   document.getElementById("backFood").onclick = () => { view = "food"; render(); };
   document.getElementById("addToList").onclick = () => {
     const now = Date.now();
-    const newItems = toBuy.map((x, n) => ({
-      id: randomId(12), text: `${x.name}${amountText(x) ? ` – ${amountText(x)}` : ""}`.slice(0, 80),
-      done: false, by: me.name, at: now + n,
-    }));
-    items = [...items, ...newItems];
-    newItems.forEach(it => store.addItem(me.coupleId, it).catch(fail));
+    const changed = toBuy.map((x, n) => {
+      const old = onList(x);
+      const before = old?.text.slice(x.name.length).match(/^ – ([\d.,]+)/);
+      const amount = (x.amount || 0) + (before ? parseFloat(before[1].replace(",", ".")) : 0);
+      const label = amountText({ ...x, amount });
+      const text = `${x.name}${label ? ` – ${label}` : ""}`.slice(0, 80);
+      return old ? { ...old, text } : { id: randomId(12), text, done: false, by: me.name, at: now + n };
+    });
+    const ids = new Set(changed.map(i => i.id));
+    items = [...items.filter(i => !ids.has(i.id)), ...changed];
+    changed.forEach(it => store.addItem(me.coupleId, it).catch(fail));
+    const marks = Object.fromEntries(days.map(d => [d, mealPlan[d]]));
+    shopped = { ...shopped, ...marks };
+    store.saveMealPlan(me.coupleId, currentWeek, { shopped: marks }).catch(fail);
     view = "shop";
     render();
     window.scrollTo(0, 0);
@@ -927,7 +1002,12 @@ function start() {
   unsub.push(store.watchWorkouts(me.coupleId, today, (w) => { workouts = w; render(); }));
   currentWeek = weekKey();
   unsub.push(store.watchFoodPrefs(me.coupleId, (fp) => { foodPrefs = fp; render(); }));
-  unsub.push(store.watchMealPlan(me.coupleId, currentWeek, (days) => { mealPlan = days; render(); }));
+  unsub.push(store.watchMealPlan(me.coupleId, currentWeek, (plan) => {
+    mealPlan = plan?.days ?? null;
+    accepted = plan?.accepted ?? {};
+    shopped = plan?.shopped ?? {};
+    render();
+  }));
   unsub.push(store.watchWeights(me.coupleId, (w) => {
     weights = w;
     // Nicht neu zeichnen, während jemand gerade ein Gewicht eintippt.
