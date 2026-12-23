@@ -37,7 +37,12 @@ export function ago(ms) {
   if (min < 2) return "gerade eben";
   if (min < 60) return `vor ${min} Min.`;
   const h = Math.round(min / 60);
-  return `vor ${h} Std.`;
+  return h < 48 ? `vor ${h} Std.` : `vor ${Math.round(h / 24)} Tagen`;
+}
+
+/** Abstand der beiden Figuren im Widget in Prozent: 2 km = 22, 10 km = 45, 100 km = 78, ab 500 km = 100. */
+export function closeness(km) {
+  return Math.round(Math.min(100, Math.max(12, 12 + 33 * Math.log10(Math.max(1, km)))));
 }
 
 /** Startet die Ortung. onPos bekommt die grobe Position, onError einen Text. */

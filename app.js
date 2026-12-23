@@ -282,9 +282,8 @@ function renderToday() {
         <div class="muted small">${new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })}</div>
         <h1>Heute für euch</h1>
       </div>
-      ${duo(me.name, p.name)}
     </header>
-    ${distanceLine(p)}
+    ${distanceWidget(p)}
     ${matches.length ? `
       <div class="match-banner">
         ${duo(me.name, p.name, "on-banner")}
@@ -315,7 +314,7 @@ function renderToday() {
   $app.querySelectorAll(".votes button").forEach(b => b.onclick = () =>
     vote(b.dataset.sid, Number(b.dataset.v)));
   document.getElementById("reshuffle").onclick = reshuffle;
-  document.getElementById("shareLoc")?.addEventListener("click", () => setSharing(true));
+  bindDistance();
   bindTabBar();
 }
 
@@ -389,20 +388,48 @@ function fail(err) {
   render();
 }
 
-function distanceLine(p) {
+/** Entfernungs-Widget auf „Heute“. Je näher ihr euch seid, desto näher rücken die Figuren zusammen. */
+function distanceWidget(p) {
   const mine = locations[me.memberId];
   const theirs = locations[p.id];
   const fresh = (l) => l && Date.now() - l.at < geo.MAX_AGE_MS;
+  const frame = (state, gap, big, text, extra = "") => `
+    <section class="card distance ${state}" id="distance" aria-label="Entfernung zwischen euch">
+      <div class="distance-track" style="--gap:${gap}">
+        ${avatar(me.name)}<span class="distance-line">${ICONS.heart}</span>${avatar(p.name)}
+      </div>
+      <div class="distance-big">${big}</div>
+      <p class="muted small">${text}</p>
+      ${extra}
+    </section>`;
+
   if (!sharingLocation) {
-    return `<button class="distance off" id="shareLoc">📍 Entfernung zwischen euch anzeigen</button>`;
+    return frame("off", 40, "Wie weit seid ihr auseinander?", "Geteilt wird nur ein grober Standort (ca. 1 km).",
+      `<button id="shareLoc" class="soft">Entfernung einschalten</button>`);
   }
-  if (!fresh(mine)) return `<div class="distance muted">📍 Dein Standort wird ermittelt …</div>`;
-  if (!theirs) return `<div class="distance muted">📍 Sobald ${esc(p.name)} die Entfernung auch einschaltet, seht ihr sie hier.</div>`;
-  const text = geo.formatDistance(geo.distanceKm(mine, theirs));
-  const when = fresh(theirs) ? "" : ` <span class="muted small">(${esc(p.name)}: ${geo.ago(theirs.at)})</span>`;
+  if (!fresh(mine)) return frame("waiting", 40, "Standort wird ermittelt …", "Das dauert meist nur ein paar Sekunden.");
+  if (!theirs) {
+    return frame("waiting", 40, `Warten auf ${esc(p.name)}`, `${esc(p.name)} muss die Entfernung noch einschalten.`);
+  }
+  const km = geo.distanceKm(mine, theirs);
+  const text = geo.formatDistance(km);
+  const state = fresh(theirs) ? "" : "stale";
+  const when = `${esc(p.name)}: ${geo.ago(theirs.at)}`;
   return text
-    ? `<div class="distance">💞 ${text} zwischen euch${when}</div>`
-    : `<div class="distance">🥰 Ihr seid gerade zusammen${when}</div>`;
+    ? frame(state, geo.closeness(km), text, `Luftlinie zwischen euch · ${when}`)
+    : frame(`together ${state}`, 0, state ? "Ihr wart zuletzt zusammen" : "Ihr seid zusammen", when);
+}
+
+/** Zeichnet nur das Widget neu, damit „vor 5 Min.“ stimmt, während die App offen bleibt. */
+function refreshDistance() {
+  const el = document.getElementById("distance");
+  if (!el || !partner()) return;
+  el.outerHTML = distanceWidget(partner());
+  bindDistance();
+}
+
+function bindDistance() {
+  document.getElementById("shareLoc")?.addEventListener("click", () => setSharing(true));
 }
 
 function locationCard() {
@@ -1329,6 +1356,8 @@ function start() {
     render();
   }));
 }
+
+setInterval(refreshDistance, 60 * 1000);
 
 // Neuer Tag, während die App offen ist? Beim Zurückkehren neu laden.
 document.addEventListener("visibilitychange", () => {

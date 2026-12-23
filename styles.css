@@ -102,8 +102,27 @@ button.shuffle { background: var(--card); color: var(--accent); font-weight: 600
   box-shadow: 0 6px 20px rgba(255, 45, 85, .25);
 }
 
-.distance { margin: -6px 0 10px; font-size: 15px; color: var(--text); }
-button.distance.off { background: transparent; padding: 0; color: var(--accent); font-size: 15px; }
+/* Entfernungs-Widget */
+.distance { border-radius: 22px; padding: 18px 16px 16px; text-align: center; }
+.distance-track { display: flex; align-items: center; justify-content: center; }
+.distance-track .avatar { width: 52px; height: 52px; }
+.distance-line { position: relative; flex: 0 0 auto; width: calc((100% - 104px) * var(--gap) / 100); min-width: 0; height: 22px;
+  display: grid; place-items: center; transition: width .6s ease; }
+.distance-line::before { content: ""; position: absolute; left: 6px; right: 6px; top: 50%; border-top: 2px dotted #ffb3c2; }
+.distance-line svg { position: relative; width: 22px; height: 22px; padding: 0 1px; background: var(--card); color: var(--accent); fill: var(--accent); }
+.distance-big { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; margin-top: 10px; }
+.distance p { margin: 2px 0 0; }
+.distance.off .distance-big, .distance.waiting .distance-big { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+.distance.off .avatar, .distance.waiting .avatar:last-child { opacity: .45; }
+.distance.waiting .distance-line svg { animation: beat 1.4s ease-in-out infinite; }
+.distance.stale .distance-big { color: var(--muted); }
+.distance.together .distance-line { width: 0; z-index: 1; }
+.distance.together .distance-line::before { display: none; }
+.distance.together .distance-line svg { width: 26px; height: 26px; padding: 4px; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.12); transform: translateY(16px); }
+.distance.together .distance-big { font-size: 22px; }
+.distance button.soft { margin-top: 12px; background: var(--accent-soft); color: var(--accent); font-weight: 600; padding: 10px 18px; }
+@keyframes beat { 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .distance-line, .distance-line svg { transition: none; animation: none !important; } }
 
 /* QR */
 .qr { background: #fff; padding: 14px; border-radius: 20px; width: 260px; margin: 18px auto; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
