@@ -539,8 +539,14 @@ const savedRecipes = () => RECIPES.filter(r => mealInfo[r.id]?.saved);
 /** Ausgewählte Tage, deren Zutaten noch nicht auf dem Einkaufszettel stehen. */
 const daysToShop = () => takenDays().filter(d => shopped[d] !== mealPlan[d]);
 
-/** Neue Vorschläge für die genannten Tage. Ausgewählte Gerichte bleiben unberührt. */
-function suggestMeals(days) {
+/** Tage mit einem Genussgericht. Normalerweise genau einer pro Woche. */
+const cheatDays = () => planDays().filter(d => recipeById(mealPlan[d]).cheat);
+
+/**
+ * Neue Vorschläge für die genannten Tage. Ausgewählte Gerichte bleiben unberührt.
+ * cheat: true = Genussgericht, false = gesundes Gericht, weglassen = wie bisher an diesem Tag.
+ */
+function suggestMeals(days, cheat) {
   planDays().forEach(d => seenMeals.add(mealPlan[d]));
   const patch = {};
   for (const d of days) {
@@ -549,20 +555,23 @@ function suggestMeals(days) {
     const plan = { ...mealPlan, ...patch };
     const others = Object.fromEntries(Object.entries(plan).filter(([x]) => patch[x] || !days.includes(x)));
     const inPlan = Object.values(plan);
-    const context = { info: mealInfo, week: currentWeek, plan: others, day: Number(d) };
+    const treat = cheat ?? !!recipeById(mealPlan?.[d])?.cheat;
+    const context = { info: mealInfo, week: currentWeek, plan: others, day: Number(d), cheat: treat };
     let r = pickRecipe(profiles(), [...seenMeals, ...inPlan], context);
     if (r && (seenMeals.has(r.id) || inPlan.includes(r.id))) {
       // Alles schon einmal gezeigt: von vorn, aber nichts doppelt in der Woche.
-      seenMeals = new Set();
+      seenMeals = new Set([...seenMeals].filter(id => recipeById(id)?.cheat !== treat));
       r = pickRecipe(profiles(), inPlan, context);
       if (inPlan.includes(r.id)) r = null;
     }
-    if (!r) break;
+    if (!r) continue;
     patch[d] = r.id;
     seenMeals.add(r.id);
   }
   if (!Object.keys(patch).length) {
-    errorText = "Mehr passende Gerichte gibt es gerade nicht. Lockert im Quiz etwas auf, dann kommen neue dazu.";
+    errorText = cheat
+      ? "Zu euren Angaben im Quiz passt gerade kein Cheat-Day-Gericht."
+      : "Mehr passende Gerichte gibt es gerade nicht. Lockert im Quiz etwas auf, dann kommen neue dazu.";
     return render();
   }
   errorText = "";
@@ -573,15 +582,40 @@ function suggestMeals(days) {
   store.saveMealPlan(me.coupleId, currentWeek, { days: patch }).catch(fail);
 }
 
+/**
+ * Legt den Cheat Day auf einen anderen Tag. Die beiden Tage tauschen ihre Gerichte
+ * samt Auswahl, es geht also nichts verloren. Leer = diese Woche ohne Cheat Day.
+ */
+function setCheatDay(to) {
+  const from = cheatDays()[0];
+  if (to === (from ?? "")) return;
+  if (!from) return suggestMeals([to], true);
+  const hadMeal = !!recipeById(mealPlan[to]);
+  const patch = to ? {
+    days: { [to]: mealPlan[from], ...(hadMeal ? { [from]: mealPlan[to] } : {}) },
+    accepted: { [to]: !!accepted[from], [from]: hadMeal && !!accepted[to] },
+    shopped: { [to]: shopped[from] ?? "", [from]: shopped[to] ?? "" },
+  } : { accepted: { [from]: false } };
+  mealPlan = { ...mealPlan, ...patch.days };
+  accepted = { ...accepted, ...patch.accepted };
+  shopped = { ...shopped, ...patch.shopped };
+  openRecipes.delete(Number(from));
+  openRecipes.delete(Number(to));
+  store.saveMealPlan(me.coupleId, currentWeek, patch).catch(fail);
+  if (hadMeal) return render();
+  suggestMeals([from], false);
+}
+
 /** Zutaten, Schritte, Tipp und Bildnachweis eines Rezepts. */
 function recipeBody(r) {
-  const { list, left } = adaptIngredients(r, profiles());
+  const { list, left, check } = adaptIngredients(r, profiles());
   const p = r.photo;
   return `
     <div class="meal-body">
       <strong class="small">Zutaten für 2</strong>
       <ul class="exercises">${list.map(x => `<li>${esc(x.name)}${amountText(x) ? ` · ${esc(amountText(x))}` : ""}</li>`).join("")}</ul>
       ${left.length ? `<p class="muted small">Lasst ihr weg: ${esc(left.join(", "))}. Im Rezept einfach überspringen.</p>` : ""}
+      ${check.length ? `<p class="muted small">Wegen eurer Allergien bitte kurz die Zutatenliste auf der Packung prüfen: ${esc(check.join(", "))}.</p>` : ""}
       <p class="muted small">Öl, Salz und Pfeffer setzen wir immer voraus.</p>
       <strong class="small">So geht's</strong>
       <ol class="steps">${r.steps.map(([head, text]) => `<li><b>${esc(head)}</b><span>${esc(text)}</span></li>`).join("")}</ol>
@@ -592,6 +626,7 @@ function recipeBody(r) {
 }
 
 const recipeFacts = (r) => `⏱ ${r.minutes} Min. · 💪 ca. ${r.protein} g Eiweiß pro Person`;
+const cheatPill = (r) => r.cheat ? ` <span class="cheat-pill">🍔 Cheat Day</span>` : "";
 const heartButton = (r) => {
   const on = !!mealInfo[r.id]?.saved;
   return `<button class="heart ${on ? "on" : ""}" data-save="${r.id}" aria-pressed="${on}" aria-label="${on ? "Aus dem Rezeptbuch entfernen" : "Im Rezeptbuch speichern"}">${ICONS.heart}</button>`;
@@ -615,6 +650,7 @@ function renderCookbook() {
         <div class="meal-head">
           ${isOpen && r.photo ? "" : r.photo ? `<img class="thumb" src="${r.photo.file}" alt="" loading="lazy" width="64" height="64">` : `<span class="emoji">${r.emoji}</span>`}
           <button class="meal-title" data-open="${r.id}" aria-expanded="${isOpen}">
+            ${r.cheat ? `<span>${cheatPill(r)}</span>` : ""}
             <b>${esc(r.title)}</b>
             <span class="muted small">${recipeFacts(r)}</span>
             ${info.saved && info.by ? `<span class="muted small">Gespeichert von ${esc(info.by)}</span>` : ""}
@@ -667,14 +703,16 @@ function renderCookbook() {
 /** Legt ein Gericht aus dem Rezeptbuch fest auf einen Tag dieser Woche. */
 function planRecipe(id, d) {
   // Stand das Gericht nur als offener Vorschlag an einem anderen Tag, wird der Tag wieder frei.
-  const twin = planDays().find(x => x !== d && mealPlan[x] === id && !accepted[x]);
+  // Genauso ein offener Cheat Day, wenn ihr hier ein Genussgericht einplant: einer pro Woche reicht.
+  const treat = recipeById(id).cheat;
+  const twin = planDays().find(x => x !== d && !accepted[x] && (treat ? recipeById(mealPlan[x]).cheat : mealPlan[x] === id));
   mealPlan = { ...mealPlan, [d]: id };
   accepted = { ...accepted, [d]: true };
   rememberMeals({ [id]: { last: currentWeek, taken: currentWeek } });
   store.saveMealPlan(me.coupleId, currentWeek, { days: { [d]: id }, accepted: { [d]: true } }).catch(fail);
   view = "food";
   openBookRecipe = null;
-  if (twin) suggestMeals([twin]);
+  if (twin) suggestMeals([twin], false);
   render();
   $app.querySelector(`[data-meal="${d}"]`)?.scrollIntoView({ block: "center" });
 }
@@ -695,6 +733,22 @@ function renderFood() {
         </div>`).join("")}
     </div>`;
 
+  const cheatDay = cheatDays()[0] ?? "";
+  const cheatCard = `
+    <div class="card cheat-card">
+      <span class="emoji">🍔</span>
+      <label for="cheatDay"><strong>Cheat Day</strong>
+        <span class="muted small">Einmal pro Woche</span></label>
+      <select id="cheatDay" class="workout-select">
+        <option value="" ${cheatDay ? "" : "selected"}>${cheatDay ? "Ohne" : "Tag wählen"}</option>
+        ${MEAL_DAYS.map((name, i) => {
+          const d = String(i + 1);
+          const taken = !cheatDay && accepted[d] && recipeById(mealPlan?.[d]);   // Ausgewähltes nicht überschreiben
+          return `<option value="${d}" ${d === cheatDay ? "selected" : ""} ${taken ? "disabled" : ""}>${name}${taken ? " (belegt)" : ""}</option>`;
+        }).join("")}
+      </select>
+    </div>`;
+
   const todayWd = isoWeekday();
   const planHtml = mealPlan ? MEAL_DAYS.map((name, i) => {
     const d = i + 1;
@@ -712,7 +766,7 @@ function renderFood() {
         <div class="meal-head">
           ${r.photo ? "" : `<span class="emoji">${r.emoji}</span>`}
           <button class="meal-title" data-day="${d}" aria-expanded="${isOpen}">
-            <span class="muted small">${name}${d === todayWd ? " · heute" : ""}</span>
+            <span class="muted small">${name}${d === todayWd ? " · heute" : ""}${cheatPill(r)}</span>
             <b>${esc(r.title)}</b>
             <span class="muted small">${recipeFacts(r)}${fits ? "" : " · ⚠️ passt nicht mehr zum Quiz"}</span>
             <span class="more">${isOpen ? "Rezept schließen" : "Rezept ansehen"}</span>
@@ -737,7 +791,7 @@ function renderFood() {
     ${banner()}
     <header class="top">
       <div>
-        <div class="muted small">Gesund & eiweißreich</div>
+        <div class="muted small">Gesund, mit Cheat Day</div>
         <h1>Essen diese Woche</h1>
       </div>
     </header>
@@ -754,6 +808,7 @@ function renderFood() {
         <div class="progress"><span style="width:${nDays ? Math.round(nTaken / nDays * 100) : 0}%"></span></div>
         <p class="muted small">Nehmt, was euch gefällt. Für den Rest holt ihr neue Vorschläge, bis die Woche voll ist.</p>
       </div>
+      ${cheatCard}
       ${planHtml}
       ${nOpen ? `<button class="wide suggest" id="suggestOpen">${ICONS.shuffle} Neue Vorschläge für ${nOpen === 1 ? "den offenen Tag" : `${nOpen} offene Tage`}</button>` : ""}
       <button class="primary wide" id="toShop" ${nShop ? "" : "disabled"}>${nShop
@@ -767,9 +822,11 @@ function renderFood() {
   document.getElementById("openBook").onclick = () => { view = "cookbook"; bookTab = savedRecipes().length ? "saved" : "all"; bookStyle = ""; openBookRecipe = null; render(); window.scrollTo(0, 0); };
   bindHearts();
   document.getElementById("startQuiz")?.addEventListener("click", () => { view = "quiz"; render(); window.scrollTo(0, 0); });
+  document.getElementById("cheatDay")?.addEventListener("change", (e) => setCheatDay(e.target.value));
   document.getElementById("newPlan").onclick = () => {
     if (mealPlan && !confirm("Ganze Woche neu planen? Eure Auswahl geht dabei verloren. Der Einkaufszettel bleibt, wie er ist.")) return;
-    const days = makeWeekPlan(profiles(), mealInfo, currentWeek);
+    // Cheat Day am Samstag. Wird erst am Sonntag geplant, dann gleich heute.
+    const days = makeWeekPlan(profiles(), mealInfo, currentWeek, isoWeekday() === 7 ? 7 : 6);
     if (!Object.keys(days).length) { errorText = "Mit euren Angaben passt kein Rezept. Vielleicht im Quiz etwas lockerer sein?"; return render(); }
     mealPlan = days;
     markShown(days);

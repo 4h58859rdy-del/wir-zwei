@@ -419,5 +419,103 @@ export const PHOTOS = {
     "license": "CC0",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
     "source": "https://commons.wikimedia.org/wiki/File:Tomato_%26_Couscous_Salad_-_The_Canopy_2025-08-03.jpg"
+  },
+  "r-cheat-burger": {
+    "file": "photos/cheat-burger.jpg",
+    "author": "Dallaire8888",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:190524-classic-american-cheeseburger-ew-207p.jpg"
+  },
+  "r-cheat-lasagne": {
+    "file": "photos/cheat-lasagne.jpg",
+    "author": "Sambawamba",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lasagna_bolognese.jpg"
+  },
+  "r-cheat-carbonara": {
+    "file": "photos/cheat-carbonara.jpg",
+    "author": "Kolforn",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:-2019-01-28_Spaghetti_carbonara,_Cromer.JPG"
+  },
+  "r-cheat-kaesespaetzle": {
+    "file": "photos/cheat-kaesespaetzle.jpg",
+    "author": "Takeaway",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2015_0718_K%C3%A4sesp%C3%A4tzle_S%C3%B6lden.jpg"
+  },
+  "r-cheat-schnitzel": {
+    "file": "photos/cheat-schnitzel.jpg",
+    "author": "János Korom Dr. from Wien, Austria",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2020_06_13_Wien_122951_(50129663926).jpg"
+  },
+  "r-cheat-nachos": {
+    "file": "photos/cheat-nachos.jpg",
+    "author": "Ari Helminen",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Classic_Nachos_-_Hard_Rock_Cafe_Stockholm_(2010-06-30_11.42.26_by_Ari_Helminen).jpg"
+  },
+  "r-cheat-currywurst": {
+    "file": "photos/cheat-currywurst.jpg",
+    "author": "Ziko van Dijk",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:20220430_currywurst.jpg"
+  },
+  "r-cheat-kaiserschmarrn": {
+    "file": "photos/cheat-kaiserschmarrn.jpg",
+    "author": "Takeaway",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2015_0731_Kaiserschmarrn_Apfelso%C3%9Fe_Edelweissh%C3%BCtte_S%C3%B6lden.jpg"
+  },
+  "r-cheat-wings": {
+    "file": "photos/cheat-wings.jpg",
+    "author": "JIP",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Chicken_wings_at_Pretty_Boy_Redi.jpg"
+  },
+  "r-cheat-mac-cheese": {
+    "file": "photos/cheat-mac-cheese.jpg",
+    "author": "Peachyeung316",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:A_Mac_and_Cheese_in_Viet_Bu_Tong_Kitchen_%26_Bar.jpg"
+  },
+  "r-cheat-pizza": {
+    "file": "photos/cheat-pizza.jpg",
+    "author": "Dale Cruse from San Francisco, CA, USA",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:All_Good_pizza_(38501728345).jpg"
+  },
+  "r-cheat-fish-chips": {
+    "file": "photos/cheat-fish-chips.jpg",
+    "author": "Language081128",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fish_and_chips_with_pees.jpg"
+  },
+  "r-cheat-loaded-fries": {
+    "file": "photos/cheat-loaded-fries.jpg",
+    "author": "Mike Peel (www.mikepeel.net)",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:At_University_of_Birmingham_2026_014.jpg"
+  },
+  "r-cheat-tofu-doener": {
+    "file": "photos/cheat-tofu-doener.jpg",
+    "author": "Anagoria",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:20240608_D%C3%B6ner_Kebab_mit_Efes_Bier_Alibaba_Bistro_Berlin_anagoria.jpg"
   }
 };

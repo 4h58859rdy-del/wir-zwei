@@ -2,11 +2,14 @@
 
 import { COOKING } from "./cooking.js";
 import { COOKING2 } from "./cooking2.js";
+import { COOKING_CHEAT } from "./cooking-cheat.js";
 import { PHOTOS } from "./photos.js";
 
 // ------------------------------------------------------------------ Zutaten
-// key -> { name, unit, group, quiz?, pantry? }
-//  group: "meat" | "fish" | "dairy" | "egg" | "gluten" | "nut" | "honey" | ""
+// key -> { name, unit, group, quiz?, pantry?, alias?, check? }
+//  group: "meat" | "fish" | "dairy" | "egg" | "gluten" | "nut" | "honey" | "" (oder eine Liste davon)
+//  alias: zählt beim Quiz wie diese andere Zutat
+//  check: Fertigprodukt, bei Allergien die Zutatenliste auf der Packung prüfen
 //  quiz:  in welchem Quiz-Abschnitt die Zutat abgefragt wird
 //  pantry: typischer Vorrat, beim Einkauf standardmäßig „haben wir“
 export const ING = {
@@ -66,19 +69,54 @@ export const ING = {
   erdnuss: { name: "Erdnussbutter", unit: "EL", group: "nut", quiz: "extra" },
   sesam: { name: "Sesam", unit: "EL", quiz: "extra" },
   chili: { name: "Chili / scharfe Gewürze", unit: "Prise", quiz: "extra" },
-  curry: { name: "Currypaste / Currypulver", unit: "EL", quiz: "extra", pantry: true },
+  curry: { name: "Currypaste / Currypulver", unit: "EL", quiz: "extra", pantry: true, check: true },
   zitrone: { name: "Zitrone", unit: "Stück" },
   limette: { name: "Limette", unit: "Stück" },
 
   olivenoel: { name: "Olivenöl", unit: "EL", pantry: true },
-  sojasauce: { name: "Sojasauce", unit: "EL", pantry: true },
+  sojasauce: { name: "Sojasauce", unit: "EL", pantry: true, check: true },
   honig: { name: "Honig", unit: "TL", group: "honey", pantry: true },
-  bruehe: { name: "Gemüsebrühe", unit: "TL", pantry: true },
+  bruehe: { name: "Gemüsebrühe", unit: "TL", pantry: true, check: true },
   gewuerze: { name: "Salz, Pfeffer, Paprikapulver", unit: "", pantry: true },
   kraeuter: { name: "Italienische Kräuter", unit: "TL", pantry: true },
   kreuzkuemmel: { name: "Kreuzkümmel", unit: "TL", pantry: true },
   senf: { name: "Senf", unit: "TL", pantry: true },
+
+  // Für den Cheat Day
+  schnitzel: { name: "Schweineschnitzel", unit: "g", group: "meat", alias: "schwein" },
+  fluegel: { name: "Hähnchenflügel", unit: "g", group: "meat", alias: "haehnchen" },
+  bratwurst: { name: "Bratwurst", unit: "Stück", group: "meat", check: true },
+  salami: { name: "Salami in Scheiben", unit: "g", group: "meat", check: true },
+  speck: { name: "Speckwürfel", unit: "g", group: "meat", check: true },
+  cheddar: { name: "Cheddar", unit: "Scheiben", group: "dairy", alias: "kaese" },
+  pizza_mozzarella: { name: "Mozzarella", unit: "Packung", group: "dairy", alias: "mozzarella" },
+  butter: { name: "Butter", unit: "g", group: "dairy", pantry: true },
+  milch: { name: "Milch", unit: "ml", group: "dairy" },
+  broetchen: { name: "Burger-Brötchen", unit: "Stück", group: ["gluten", "egg", "dairy"], check: true },
+  fladenbrot: { name: "Fladenbrot", unit: "Stück", group: "gluten", check: true },
+  pizzateig: { name: "Pizzateig (Kühlregal)", unit: "Packung", group: "gluten", check: true },
+  lasagneplatten: { name: "Lasagneplatten", unit: "g", group: ["gluten", "egg"] },
+  spaghetti: { name: "Spaghetti", unit: "g", group: "gluten" },
+  makkaroni: { name: "Makkaroni", unit: "g", group: "gluten" },
+  spaetzle: { name: "Spätzle (Kühlregal)", unit: "g", group: ["gluten", "egg"] },
+  mehl: { name: "Mehl", unit: "g", group: "gluten", pantry: true },
+  semmelbroesel: { name: "Semmelbrösel", unit: "g", group: "gluten" },
+  pommes: { name: "Pommes frites (TK)", unit: "g", alias: "kartoffel", check: true },
+  tortillachips: { name: "Tortilla-Chips (natur)", unit: "g", check: true },
+  hummus: { name: "Hummus", unit: "g", alias: "kichererbsen", check: true },
+  mayo: { name: "Mayonnaise", unit: "EL", group: "egg", check: true },
+  ketchup: { name: "Ketchup", unit: "EL", pantry: true, check: true },
+  bbq: { name: "BBQ-Sauce", unit: "EL", check: true },
+  gewuerzgurken: { name: "Gewürzgurken", unit: "Glas" },
+  apfelmus: { name: "Apfelmus", unit: "Glas" },
+  staerke: { name: "Speisestärke", unit: "EL", pantry: true },
+  backpulver: { name: "Backpulver", unit: "TL", pantry: true, check: true },
+  zucker: { name: "Zucker", unit: "EL", pantry: true },
+  oel: { name: "Rapsöl", unit: "EL", pantry: true },
 };
+
+/** Gruppen einer Zutat als Liste, z. B. ["gluten", "egg"]. */
+const groupsOf = (k) => [].concat(ING[k]?.group || []);
 
 export const QUIZ_SECTIONS = [
   { id: "protein", title: "Eiweiß-Quellen", hint: "Was esst ihr gern als Hauptzutat?" },
@@ -105,11 +143,11 @@ export const ALLERGIES = [
 
 // ------------------------------------------------------------------ Rezepte
 // i: [key, Menge für 2 Personen]. Eiweiß pro Person, aus den Zutaten geschätzt und auf 5 g abgerundet.
-// Zeit, Schritte und Tipp stehen in cooking.js und cooking2.js, die Fotos in photos.js.
+// Zeit, Schritte und Tipp stehen in cooking.js, cooking2.js und cooking-cheat.js, die Fotos in photos.js.
 // Kennungen nie ändern oder löschen: Rezeptbuch und Wochenpläne verweisen darauf.
-const COOK = { ...COOKING, ...COOKING2 };
+const COOK = { ...COOKING, ...COOKING2, ...COOKING_CHEAT };
 const R = (id, emoji, title, protein, i) => ({
-  id, emoji, title, protein, i, style: styleOf(id),
+  id, emoji, title, protein, i, style: styleOf(id), cheat: styleOf(id) === "cheat",
   minutes: COOK[id].min, steps: COOK[id].steps.map(s => s.split("|")), tip: COOK[id].tip, photo: PHOTOS[id] ?? null,
 });
 
@@ -125,6 +163,8 @@ export const STYLES = {
   suppe: { label: "Suppen", ids: "kuerbis-suppe minestrone ramen tofu-kokos-suppe" },
   hand: { label: "Wraps & Burger", ids: "puten-wrap spinat-feta-wraps veggie-burger thunfisch-toast" },
   pfanne: { label: "Pfanne & Topf", ids: "haehnchen-reis-brokkoli omelett puten-geschnetzeltes lauch-quiche gyros-pfanne quark-pfannkuchen pilz-risotto rinder-gulasch" },
+  // Genussgerichte: kommen nur am Cheat Day auf den Plan.
+  cheat: { label: "Cheat Day", ids: "cheat-burger cheat-pizza cheat-lasagne cheat-carbonara cheat-kaesespaetzle cheat-schnitzel cheat-wings cheat-mac-cheese cheat-nachos cheat-currywurst cheat-fish-chips cheat-kaiserschmarrn cheat-loaded-fries cheat-tofu-doener" },
 };
 function styleOf(id) {
   return Object.keys(STYLES).find(k => STYLES[k].ids.split(" ").includes(id.slice(2)));
@@ -251,6 +291,36 @@ export const RECIPES = [
     [["bohnen", 1], ["ei", 1], ["haferflocken", 60], ["zwiebel", 1], ["kreuzkuemmel", 1], ["brot", 4], ["salat", 1], ["tomate", 1], ["joghurt", 100], ["suesskartoffel", 2], ["olivenoel", 3]]),
   R("r-lachs-quinoa-salat", "🥗", "Quinoa-Salat mit Lachs & Avocado", 40,
     [["lachs", 300], ["quinoa", 120], ["avocado", 1], ["gurke", 1], ["spinat", 80], ["zitrone", 1], ["honig", 1], ["senf", 1], ["olivenoel", 2]]),
+
+  // Cheat Day
+  R("r-cheat-burger", "🍔", "Cheeseburger mit Pommes", 40,
+    [["rind", 300], ["broetchen", 2], ["cheddar", 2], ["pommes", 400], ["salat", 1], ["tomate", 1], ["zwiebel", 1], ["gewuerzgurken", 1], ["mayo", 2], ["ketchup", 1], ["senf", 1], ["oel", 1], ["gewuerze"]]),
+  R("r-cheat-pizza", "🍕", "Salami-Pizza vom Blech", 40,
+    [["pizzateig", 1], ["passata", 1], ["pizza_mozzarella", 1], ["kaese", 50], ["salami", 80], ["knoblauch", 1], ["kraeuter", 1], ["olivenoel", 1]]),
+  R("r-cheat-lasagne", "🍝", "Klassische Lasagne", 65,
+    [["rind", 300], ["lasagneplatten", 150], ["passata", 1], ["karotte", 1], ["zwiebel", 1], ["knoblauch", 1], ["milch", 400], ["butter", 30], ["mehl", 30], ["kaese", 100], ["parmesan", 30], ["kraeuter", 1], ["olivenoel", 1], ["gewuerze"]]),
+  R("r-cheat-carbonara", "🍝", "Spaghetti Carbonara", 45,
+    [["ei", 3], ["spaghetti", 250], ["speck", 120], ["parmesan", 60], ["gewuerze"]]),
+  R("r-cheat-kaesespaetzle", "🧀", "Käsespätzle mit Röstzwiebeln", 40,
+    [["kaese", 200], ["spaetzle", 500], ["zwiebel", 2], ["butter", 30], ["salat", 1], ["zitrone", 1], ["olivenoel", 2], ["gewuerze"]]),
+  R("r-cheat-schnitzel", "🍽️", "Schnitzel mit Pommes & Gurkensalat", 50,
+    [["schnitzel", 300], ["ei", 1], ["mehl", 40], ["semmelbroesel", 80], ["pommes", 400], ["gurke", 1], ["joghurt", 100], ["zitrone", 1], ["oel", 10], ["gewuerze"]]),
+  R("r-cheat-wings", "🍗", "BBQ-Chicken-Wings mit Pommes", 50,
+    [["fluegel", 1000], ["pommes", 400], ["bbq", 5], ["honig", 1], ["staerke", 2], ["joghurt", 150], ["knoblauch", 1], ["karotte", 2], ["oel", 1], ["gewuerze"]]),
+  R("r-cheat-mac-cheese", "🧀", "Mac and Cheese aus dem Ofen", 50,
+    [["kaese", 200], ["makkaroni", 250], ["milch", 400], ["butter", 30], ["mehl", 30], ["semmelbroesel", 30], ["senf", 1], ["tomate", 2], ["olivenoel", 1], ["gewuerze"]]),
+  R("r-cheat-nachos", "🌮", "Überbackene Nachos mit Guacamole", 40,
+    [["bohnen", 1], ["tortillachips", 200], ["kaese", 150], ["mais", 1], ["tomate", 2], ["avocado", 2], ["limette", 1], ["zwiebel", 1], ["joghurt", 100], ["chili"], ["koriander", 1]]),
+  R("r-cheat-currywurst", "🌭", "Currywurst mit Pommes", 30,
+    [["bratwurst", 4], ["pommes", 500], ["ketchup", 8], ["curry", 1], ["zwiebel", 1], ["bruehe", 1], ["honig", 1], ["gurke", 1], ["oel", 2], ["gewuerze"]]),
+  R("r-cheat-fish-chips", "🐟", "Fish and Chips mit Remoulade", 50,
+    [["kabeljau", 400], ["mehl", 130], ["backpulver", 1], ["pommes", 500], ["erbsen", 200], ["mayo", 3], ["gewuerzgurken", 1], ["zitrone", 1], ["oel", 20], ["gewuerze"]]),
+  R("r-cheat-kaiserschmarrn", "🥞", "Kaiserschmarrn mit Apfelmus", 25,
+    [["ei", 4], ["mehl", 150], ["milch", 250], ["butter", 40], ["zucker", 2], ["apfelmus", 1]]),
+  R("r-cheat-loaded-fries", "🍟", "Loaded Fries mit Chili & Guacamole", 20,
+    [["bohnen", 1], ["pommes", 600], ["mais", 1], ["passata", 1], ["paprika", 1], ["zwiebel", 1], ["avocado", 1], ["limette", 1], ["kreuzkuemmel", 1], ["chili"], ["koriander", 1], ["oel", 1], ["gewuerze"]]),
+  R("r-cheat-tofu-doener", "🥙", "Knuspriger Tofu-Döner", 45,
+    [["tofu", 400], ["fladenbrot", 1], ["hummus", 200], ["salat", 1], ["tomate", 2], ["gurke", 1], ["zwiebel", 1], ["zitrone", 1], ["sojasauce", 3], ["staerke", 3], ["kreuzkuemmel", 1], ["oel", 4], ["gewuerze"]]),
 ];
 
 // ------------------------------------------------------------------ Auswahl
@@ -273,18 +343,21 @@ const DIET_BLOCK = {
 // Rezept erlaubt und die Zutat fällt weg.
 export const OPTIONAL = new Set(["zwiebel", "knoblauch", "koriander", "chili", "sesam", "kreuzkuemmel", "oliven", "senf"]);
 
-/** Zutatenliste angepasst an eure Profile: Weglassbares raus, laktosefrei markiert. */
+/** Zutatenliste angepasst an eure Profile: Weglassbares raus, laktosefrei markiert, Fertigprodukte für Allergien gemerkt. */
 export function adaptIngredients(r, profiles) {
   const dislikes = new Set(profiles.flatMap(p => p.dislikes ?? []));
   const lactoseFree = profiles.some(p => (p.allergies ?? []).includes("laktose"));
+  const allergic = profiles.some(p => (p.allergies ?? []).length);
   const out = [];
   const left = [];
+  const check = [];
   for (const [k, amount] of r.i) {
     if (OPTIONAL.has(k) && dislikes.has(k)) { left.push(ING[k].name); continue; }
-    const name = lactoseFree && ING[k].group === "dairy" ? `${ING[k].name} (laktosefrei)` : ING[k].name;
+    const name = lactoseFree && groupsOf(k).includes("dairy") ? `${ING[k].name} (laktosefrei)` : ING[k].name;
     out.push({ key: k, amount, name, unit: ING[k].unit, pantry: ING[k].pantry });
+    if (allergic && ING[k].check) check.push(ING[k].name);
   }
-  return { list: out, left };
+  return { list: out, left, check };
 }
 
 /** Darf dieses Rezept für alle Profile auf den Tisch? */
@@ -295,15 +368,16 @@ export function allowed(r, profiles) {
     for (const a of p.allergies ?? []) for (const g of ALLERGIES.find(x => x.id === a)?.groups ?? []) blocked.add(g);
     for (const k of keys) {
       if ((p.dislikes ?? []).includes(k) && !OPTIONAL.has(k)) return false;
-      if (blocked.has(ING[k]?.group)) return false;
+      if (groupsOf(k).some(g => blocked.has(g))) return false;
     }
   }
   return true;
 }
 
 /** Hauptzutat und Beilage, um Ähnliches in derselben Woche zu vermeiden. */
-const mainOf = (r) => r.i.find(([k]) => ING[k].quiz === "protein")?.[0];
-const sideOf = (r) => r.i.find(([k]) => ING[k].quiz === "carb" || k === "kartoffel" || k === "suesskartoffel")?.[0];
+const baseKeys = (r) => r.i.map(([k]) => ING[k].alias ?? k);
+const mainOf = (r) => baseKeys(r).find(k => ING[k].quiz === "protein");
+const sideOf = (r) => baseKeys(r).find(k => ING[k].quiz === "carb" || k === "kartoffel" || k === "suesskartoffel");
 const weeksBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 6048e5);
 
 /**
@@ -335,9 +409,12 @@ function score(r, profiles, { info = {}, week = weekKey(), plan = {}, day = 0 } 
   return s;
 }
 
-/** Wählt ein Rezept, das zum Rest der Woche passt. exclude: diese auf keinen Fall. */
+/**
+ * Wählt ein Rezept, das zum Rest der Woche passt. exclude: diese auf keinen Fall.
+ * context.cheat: true = nur Genussgerichte für den Cheat Day, sonst nur die gesunden.
+ */
 export function pickRecipe(profiles, exclude = [], context = {}) {
-  const pool = RECIPES.filter(r => allowed(r, profiles));
+  const pool = RECIPES.filter(r => r.cheat === !!context.cheat && allowed(r, profiles));
   if (!pool.length) return null;
   const fresh = pool.filter(r => !exclude.includes(r.id));
   const list = fresh.length ? fresh : pool;
@@ -347,9 +424,13 @@ export function pickRecipe(profiles, exclude = [], context = {}) {
   return list[list.length - 1];
 }
 
-export function makeWeekPlan(profiles, info = {}, week = weekKey()) {
+/** Sieben Gerichte, eins davon ein Genussgericht am cheatDay (1 = Montag). */
+export function makeWeekPlan(profiles, info = {}, week = weekKey(), cheatDay = 6) {
   const days = {};
+  const treat = pickRecipe(profiles, [], { info, week, cheat: true });
+  if (treat) days[cheatDay] = treat.id;   // sonst passt keins zu euren Angaben: normales Gericht
   for (let d = 1; d <= 7; d++) {
+    if (days[d]) continue;
     const r = pickRecipe(profiles, Object.values(days), { info, week, plan: days, day: d });
     if (!r) break;
     days[d] = r.id;
