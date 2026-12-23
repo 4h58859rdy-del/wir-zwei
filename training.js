@@ -15,33 +15,51 @@ const GK_A = "Aufwärmen: 10 Min. Crosstrainer\nBeinpresse 3×12\nBrustpresse 3�
 const GK_B = "Aufwärmen: 10 Min. Rad\nBeinbeuger 3×12\nBeinstrecker 3×12\nSchrägbank-Brustpresse 3×12\nRudern am Kabel 3×12\nSeitheben 2×15\nRückenstrecker 3×12";
 const CARDIO = "30–40 Min. locker: Laufband (schräg gehen), Rad oder Crosstrainer\nDanach 10 Min. Dehnen";
 
+// Einzelne Trainingseinheiten zur Auswahl im Dropdown.
+const OK1 = "Brustpresse 3×10\nLatzug 3×10\nSchulterdrücken 3×10\nRudern sitzend 3×10\nBizeps-Curls 2×12\nTrizeps am Kabel 2×12";
+const UK1 = "Beinpresse 4×10\nBeinbeuger 3×12\nBeinstrecker 3×12\nHip Thrust (Maschine) 3×12\nWadenheben 3×15\nPlank 3×40 Sek.";
+const OK2 = "Schrägbank-Brustpresse 3×10\nRudern am Kabel 3×10\nSeitheben 3×15\nKlimmzug-Maschine 3×8\nFacepulls 2×15";
+const UK2 = "Kniebeuge an der Multipresse 3×10\nAusfallschritte 3×10 je Bein\nAbduktoren 2×15\nAdduktoren 2×15\nRückenstrecker 3×12";
+
+export const WORKOUTS = [
+  { id: "gk-a", title: "Ganzkörper A", notes: GK_A },
+  { id: "gk-b", title: "Ganzkörper B", notes: GK_B },
+  { id: "ok-1", title: "Oberkörper 1", notes: OK1 },
+  { id: "ok-2", title: "Oberkörper 2", notes: OK2 },
+  { id: "uk-1", title: "Unterkörper 1", notes: UK1 },
+  { id: "uk-2", title: "Unterkörper 2", notes: UK2 },
+  { id: "cardio", title: "Ausdauer", notes: CARDIO },
+];
+
+const W = (id) => { const w = WORKOUTS.find(x => x.id === id); return { title: w.title, notes: w.notes }; };
+
+/** Welche Einheit aus der Liste ist das? "rest" = Ruhetag, "custom" = eigenes Training. */
+export function workoutIdFor(day) {
+  if (!day || (!day.title && !day.notes)) return "rest";
+  const w = WORKOUTS.find(x => x.notes.trim() === String(day.notes ?? "").trim());
+  return w ? w.id : "custom";
+}
+
 export const TEMPLATES = [
   {
     id: "gk2", name: "Ganzkörper 2× pro Woche",
     info: "Ideal zum Start. 45–60 Minuten, viel Pause dazwischen.",
-    days: { 1: { title: "Ganzkörper", notes: GK_A }, 4: { title: "Ganzkörper", notes: GK_A } },
+    days: { 1: W("gk-a"), 4: W("gk-a") },
   },
   {
     id: "gk3", name: "Ganzkörper 3× pro Woche (A/B)",
     info: "Wenn 2× gut klappt. Zwei Varianten im Wechsel.",
-    days: { 1: { title: "Ganzkörper A", notes: GK_A }, 3: { title: "Ganzkörper B", notes: GK_B },
-            5: { title: "Ganzkörper A", notes: GK_A } },
+    days: { 1: W("gk-a"), 3: W("gk-b"), 5: W("gk-a") },
   },
   {
     id: "kc3", name: "Kraft + Ausdauer 3× pro Woche",
     info: "Zwei Krafttage und ein Ausdauertag für Kondition.",
-    days: { 2: { title: "Kraft", notes: GK_A }, 4: { title: "Ausdauer", notes: CARDIO },
-            6: { title: "Kraft", notes: GK_B } },
+    days: { 2: W("gk-a"), 4: W("cardio"), 6: W("gk-b") },
   },
   {
     id: "ou4", name: "Oberkörper / Unterkörper 4×",
     info: "Für später, wenn ihr ein paar Monate dabei seid.",
-    days: {
-      1: { title: "Oberkörper", notes: "Brustpresse 3×10\nLatzug 3×10\nSchulterdrücken 3×10\nRudern sitzend 3×10\nBizeps-Curls 2×12\nTrizeps am Kabel 2×12" },
-      2: { title: "Unterkörper", notes: "Beinpresse 4×10\nBeinbeuger 3×12\nBeinstrecker 3×12\nHip Thrust (Maschine) 3×12\nWadenheben 3×15\nPlank 3×40 Sek." },
-      4: { title: "Oberkörper", notes: "Schrägbank-Brustpresse 3×10\nRudern am Kabel 3×10\nSeitheben 3×15\nKlimmzug-Maschine 3×8\nFacepulls 2×15" },
-      5: { title: "Unterkörper", notes: "Kniebeuge an der Multipresse 3×10\nAusfallschritte 3×10 je Bein\nAbduktoren 2×15\nAdduktoren 2×15\nRückenstrecker 3×12" },
-    },
+    days: { 1: W("ok-1"), 2: W("uk-1"), 4: W("ok-2"), 5: W("uk-2") },
   },
 ];
 

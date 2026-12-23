@@ -188,3 +188,8 @@ button.adj { padding: 5px 10px; font-size: 13px; border-radius: 99px; background
 .chip { padding: 8px 12px; border-radius: 99px; font-size: 15px; background: var(--bg); border: 1px solid var(--line); }
 .chip.like { background: color-mix(in srgb, var(--green) 18%, transparent); border-color: var(--green); }
 .chip.dislike { background: color-mix(in srgb, #d33 14%, transparent); border-color: #d33; text-decoration: line-through; }
+.hidden { display: none !important; }
+.workout-select { font: inherit; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); -webkit-appearance: none; appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }

@@ -4,7 +4,7 @@ import { FIGURES, figureFor } from "./figures.js";
 import * as geo from "./location.js";
 import { ING, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
-import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE,
+import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
 
 const $app = document.getElementById("app");
@@ -750,11 +750,17 @@ function renderPlanEditor(days = plans[me.memberId]?.days ?? {}) {
     <form id="planForm">
       ${WEEKDAY_LONG.map((name, i) => {
         const d = days[i + 1] ?? {};
+        const sel = workoutIdFor(d);
         return `
-          <div class="card day">
-            <label class="muted small">${name}</label>
-            <input name="t${i + 1}" placeholder="Ruhetag" value="${esc(d.title ?? "")}" maxlength="40">
-            <textarea name="n${i + 1}" rows="${d.notes ? Math.min(8, d.notes.split("\n").length + 1) : 2}" placeholder="Übungen, eine pro Zeile (z. B. Beinpresse 3×12)" maxlength="1000">${esc(d.notes ?? "")}</textarea>
+          <div class="card day" data-day="${i + 1}">
+            <label class="muted small" for="s${i + 1}">${name}</label>
+            <select id="s${i + 1}" name="s${i + 1}" class="workout-select">
+              <option value="rest" ${sel === "rest" ? "selected" : ""}>😌 Ruhetag</option>
+              ${WORKOUTS.map(w => `<option value="${w.id}" ${sel === w.id ? "selected" : ""}>🏋️ ${esc(w.title)}</option>`).join("")}
+              <option value="custom" ${sel === "custom" ? "selected" : ""}>✏️ Eigenes Training</option>
+            </select>
+            <input name="t${i + 1}" class="${sel === "custom" ? "" : "hidden"}" placeholder="Name, z. B. Yoga" value="${esc(sel === "custom" ? d.title ?? "" : "")}" maxlength="40">
+            <textarea name="n${i + 1}" class="${sel === "rest" ? "hidden" : ""}" rows="${d.notes ? Math.min(8, d.notes.split("\n").length + 1) : 3}" placeholder="Übungen, eine pro Zeile (z. B. Beinpresse 3×12)" maxlength="1000">${esc(d.notes ?? "")}</textarea>
           </div>`;
       }).join("")}
       <button class="primary wide">Speichern</button>
@@ -766,15 +772,29 @@ function renderPlanEditor(days = plans[me.memberId]?.days ?? {}) {
     const t = TEMPLATES.find(x => x.id === b.dataset.id);
     renderPlanEditor(t.days);
   });
+  $app.querySelectorAll(".workout-select").forEach(sel => sel.onchange = () => {
+    const card = sel.closest(".day");
+    const i = card.dataset.day;
+    const title = card.querySelector(`[name=t${i}]`);
+    const notes = card.querySelector(`[name=n${i}]`);
+    const w = WORKOUTS.find(x => x.id === sel.value);
+    title.classList.toggle("hidden", sel.value !== "custom");
+    notes.classList.toggle("hidden", sel.value === "rest");
+    if (w) { notes.value = w.notes; notes.rows = Math.min(8, w.notes.split("\n").length + 1); }
+    if (sel.value === "custom") { title.focus(); }
+  });
   document.getElementById("cancelPlan").onclick = () => { view = "training"; render(); };
   document.getElementById("planForm").onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
     const out = {};
     for (let i = 1; i <= 7; i++) {
-      const title = String(f.get(`t${i}`) ?? "").trim();
+      const sel = String(f.get(`s${i}`) ?? "rest");
+      if (sel === "rest") continue;
+      const w = WORKOUTS.find(x => x.id === sel);
       const notes = String(f.get(`n${i}`) ?? "").trim();
-      if (title || notes) out[i] = { title, notes };
+      const title = w ? w.title : (String(f.get(`t${i}`) ?? "").trim() || "Training");
+      out[i] = { title, notes };
     }
     const plan = { days: out };
     plans = { ...plans, [me.memberId]: plan };
