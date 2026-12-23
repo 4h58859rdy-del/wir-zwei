@@ -214,7 +214,10 @@ button.adj { padding: 6px 12px; font-size: 13px; font-weight: 500; border-radius
 .week th.today { color: var(--accent); border-radius: 8px 8px 0 0; }
 .week tr:last-child td.today { border-radius: 0 0 8px 8px; }
 .templates { display: grid; gap: 8px; margin-top: 10px; }
-.template { text-align: left; display: flex; flex-direction: column; gap: 2px; background: var(--fill); }
+.template { text-align: left; display: flex; flex-direction: column; gap: 2px; background: var(--fill); position: relative; padding-right: 48px; }
+.template.on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.template.on::after { content: "✓"; position: absolute; right: 14px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 14px; font-weight: 700; display: grid; place-items: center; }
+.template-ok { margin: 12px 0 0; color: #248a3d; font-size: 14px; font-weight: 600; }
 .card.day { display: grid; gap: 8px; padding: 14px 16px; margin: 10px 0; }
 .card.day textarea { font-size: 16px; resize: vertical; }
 .workout-select {
@@ -240,6 +243,9 @@ button.adj { padding: 6px 12px; font-size: 13px; font-weight: 500; border-radius
 .radios input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .chip { padding: 8px 14px; border-radius: 99px; font-size: 15px; background: var(--fill); }
+.chip.on { background: var(--accent-soft); color: #c4123a; font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.chip.strong { background: #e8f8ec; color: #248a3d; font-weight: 600; }
+.chip.weak { background: #fff1df; color: #a85b00; font-weight: 600; }
 .chip.like { background: #e8f8ec; color: #248a3d; font-weight: 600; }
 .chip.dislike { background: #ffeceb; color: #c4271d; text-decoration: line-through; }
 
@@ -262,3 +268,19 @@ input, select, textarea { font-size: 16px; }
 button.suggest { display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--card); color: var(--accent); font-weight: 600; }
 .progress { height: 6px; background: var(--fill); border-radius: 99px; overflow: hidden; margin: 10px 0; }
 .progress span { display: block; height: 100%; background: var(--green); border-radius: 99px; transition: width .3s; }
+
+/* Fotos und Rezeptschritte */
+.card.meal { overflow: hidden; }
+.meal-photo { display: block; width: calc(100% + 28px); height: auto; aspect-ratio: 16 / 9; object-fit: cover;
+  margin: -12px -14px 12px; background: var(--fill); cursor: pointer; }
+.meal-title .more { color: var(--accent); font-size: 13px; font-weight: 500; margin-top: 2px; }
+.steps { list-style: none; padding: 0; counter-reset: step; }
+.steps li { counter-increment: step; position: relative; padding-left: 38px; margin: 14px 0; line-height: 1.45; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; display: grid; place-items: center; }
+.steps li b { display: block; font-weight: 600; }
+.tip { background: var(--fill); border-radius: 10px; padding: 10px 12px; font-size: 15px; margin-top: 12px; }
+.credit a { color: inherit; }
+
+/* Trainingsquiz */
+.why { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 15px; }

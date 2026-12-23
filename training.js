@@ -36,7 +36,9 @@ const W = (id) => { const w = WORKOUTS.find(x => x.id === id); return { title: w
 /** Welche Einheit aus der Liste ist das? "rest" = Ruhetag, "custom" = eigenes Training. */
 export function workoutIdFor(day) {
   if (!day || (!day.title && !day.notes)) return "rest";
-  const w = WORKOUTS.find(x => x.notes.trim() === String(day.notes ?? "").trim());
+  // Auch mit angepassten Übungen bleibt es dieselbe Einheit, solange der Name passt.
+  const w = WORKOUTS.find(x => x.notes.trim() === String(day.notes ?? "").trim())
+    ?? WORKOUTS.find(x => x.title === day.title);
   return w ? w.id : "custom";
 }
 
@@ -91,10 +93,11 @@ export const START_WEIGHTS = {
   "Kniebeuge an der Multipresse": 10,   // zusätzlich zur Stange
   "Abduktoren": 20,
   "Adduktoren": 20,
+  "Butterfly (Maschine)": 10,
 };
 
 // Übungen mit Körpergewicht oder Zeit: kein Gewicht.
-const NO_WEIGHT = /^(aufwärmen|plank|rückenstrecker|ausfallschritte|crunches|klimmzug|yoga|dehnen)|sek\.|min\b|min\.|locker/i;
+const NO_WEIGHT = /^(aufwärmen|plank|rückenstrecker|ausfallschritte|crunches|dead bug|seitstütz|glute bridge|zum schluss|klimmzug|yoga|dehnen)|sek\.|min\b|min\.|locker/i;
 
 /** "Beinpresse 3×12" -> { name: "Beinpresse", sets: "3×12" } */
 export function parseExercise(line) {

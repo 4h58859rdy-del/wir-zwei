@@ -6,6 +6,7 @@ import { ING, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeB
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
+import { GOALS, AREAS, LEVELS, TIMES, COUNTS, SPARE, DEFAULT_ANSWERS, buildPlan } from "./trainingquiz.js";
 
 const $app = document.getElementById("app");
 const store = await createStore();
@@ -103,6 +104,11 @@ function render() {
     if (!document.getElementById("quizForm")) renderQuiz();
     return;
   }
+  if (view === "plan-quiz") {
+    if (!document.getElementById("trainQuiz")) renderTrainQuiz();
+    return;
+  }
+  if (view === "plan-result") return renderPlanResult();
   if (view === "plan-edit") {
     // Editor nicht neu zeichnen, während getippt wird.
     if (!document.getElementById("planForm")) renderPlanEditor();
@@ -129,7 +135,7 @@ function tabBar() {
       <button data-view="today" class="${view === "today" ? "on" : ""}">${ICONS.today}<span>Heute</span></button>
       <button data-view="food" class="${["food", "quiz", "food-shop"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
       <button data-view="shop" class="${view === "shop" ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
-      <button data-view="training" class="${view === "training" || view === "plan-edit" ? "on" : ""}">${ICONS.training}<span>Training</span></button>
+      <button data-view="training" class="${["training", "plan-edit", "plan-quiz", "plan-result"].includes(view) ? "on" : ""}">${ICONS.training}<span>Training</span></button>
       <button data-view="settings" class="${view === "settings" ? "on" : ""}">${ICONS.more}<span>Mehr</span></button>
     </nav>`;
 }
@@ -503,12 +509,14 @@ function renderFood() {
     const isOpen = openRecipes.has(d);
     return `
       <article class="card meal ${accepted[d] ? "is-taken" : ""}" data-meal="${d}">
+        ${r.photo ? `<img class="meal-photo" src="${r.photo.file}" alt="Beispielbild: ${esc(r.title)}" loading="lazy" width="800" height="450" data-toggle="${d}">` : ""}
         <div class="meal-head">
-          <span class="emoji">${r.emoji}</span>
-          <button class="meal-title" data-day="${d}">
+          ${r.photo ? "" : `<span class="emoji">${r.emoji}</span>`}
+          <button class="meal-title" data-day="${d}" aria-expanded="${isOpen}">
             <span class="muted small">${name}${d === todayWd ? " · heute" : ""}</span>
             <b>${esc(r.title)}</b>
             <span class="muted small">⏱ ${r.minutes} Min. · 💪 ${r.protein} g Eiweiß pro Person${fits ? "" : " · ⚠️ passt nicht mehr zum Quiz"}</span>
+            <span class="more">${isOpen ? "Rezept schließen" : "Rezept ansehen"}</span>
           </button>
         </div>
         <div class="meal-actions">
@@ -522,10 +530,14 @@ function renderFood() {
             ${(() => {
               const ad = adaptIngredients(r, profiles());
               return `<ul class="exercises">${ad.list.map(x => `<li>${esc(x.name)}${amountText(x) ? ` · ${esc(amountText(x))}` : ""}</li>`).join("")}</ul>
-                ${ad.left.length ? `<p class="muted small">Weggelassen: ${esc(ad.left.join(", "))}</p>` : ""}`;
+                ${ad.left.length ? `<p class="muted small">Lasst ihr weg: ${esc(ad.left.join(", "))}. Im Rezept einfach überspringen.</p>` : ""}`;
             })()}
+            <p class="muted small">Öl, Salz und Pfeffer setzen wir immer voraus.</p>
             <strong class="small">So geht's</strong>
-            <ol class="steps">${r.steps.map(st => `<li>${esc(st)}</li>`).join("")}</ol>
+            <ol class="steps">${r.steps.map(([head, text]) => `<li><b>${esc(head)}</b><span>${esc(text)}</span></li>`).join("")}</ol>
+            <p class="tip"><b>Tipp:</b> ${esc(r.tip)}</p>
+            ${r.photo ? `<p class="muted small credit">Beispielbild: <a href="${esc(r.photo.source)}" target="_blank" rel="noopener">${esc(r.photo.author)}</a>, ${r.photo.licenseUrl
+              ? `<a href="${esc(r.photo.licenseUrl)}" target="_blank" rel="noopener">${esc(r.photo.license)}</a>` : esc(r.photo.license)}, zugeschnitten</p>` : ""}
           </div>` : ""}
       </article>`;
   }).join("") : "";
@@ -574,8 +586,8 @@ function renderFood() {
     store.saveMealPlan(me.coupleId, currentWeek, { days, accepted, shopped }, true).catch(fail);
   };
   document.getElementById("toShop")?.addEventListener("click", () => { view = "food-shop"; have = {}; render(); window.scrollTo(0, 0); });
-  $app.querySelectorAll(".meal-title").forEach(b => b.onclick = () => {
-    const d = Number(b.dataset.day);
+  $app.querySelectorAll(".meal-title, .meal-photo").forEach(b => b.onclick = () => {
+    const d = Number(b.dataset.day ?? b.dataset.toggle);
     openRecipes.has(d) ? openRecipes.delete(d) : openRecipes.add(d);
     render();
   });
@@ -769,7 +781,9 @@ function renderTraining() {
     ${planDay(me.memberId, wd) ? `<p class="muted small">Gewichte sind vorsichtige Startwerte. Nach dem Training einfach „Zu leicht“ oder „Zu schwer“ tippen, dann passt die App sie fürs nächste Mal an.</p>` : ""}
     <h2 class="section">Eure Woche</h2>
     ${week}
-    <button class="primary wide" id="editPlan">${plans[me.memberId] ? "Meinen Plan bearbeiten" : "Meinen Plan anlegen"}</button>
+    ${plans[me.memberId] ? "" : `<p class="muted small">Noch kein Plan? Das Quiz fragt nach deinen Zielen, Stärken und Schwächen und stellt daraus deine Woche zusammen.</p>`}
+    <button class="${plans[me.memberId] ? "" : "primary "}wide" id="openTrainQuiz">Trainingsquiz ${plans[me.memberId]?.quiz ? "wiederholen" : "machen"}</button>
+    <button class="${plans[me.memberId] ? "primary " : ""}wide" id="editPlan">${plans[me.memberId] ? "Meinen Plan bearbeiten" : "Plan selbst anlegen"}</button>
     ${tabBar()}`;
 
   document.getElementById("toggleDone")?.addEventListener("click", async () => {
@@ -790,6 +804,7 @@ function renderTraining() {
     const el = $app.querySelector(`.kg-input[data-ex="${CSS.escape(name)}"]`);
     el?.classList.add("bump");
   });
+  document.getElementById("openTrainQuiz").onclick = openTrainQuiz;
   document.getElementById("editPlan").onclick = () => { view = "plan-edit"; render(); window.scrollTo(0, 0); };
   bindTabBar();
 }
@@ -822,16 +837,29 @@ function setWeight(name, kg) {
   store.saveWeights(me.coupleId, me.memberId, mine).catch(fail);
 }
 
-function renderPlanEditor(days = plans[me.memberId]?.days ?? {}) {
+// Passt ein Einsteigerplan zu den eingestellten Tagen? Geänderte Übungen
+// innerhalb eines Tages zählen nicht, nur welches Training an welchem Tag liegt.
+function matchingTemplate(ids) {
+  return TEMPLATES.find(t => ids.every((id, i) => id === workoutIdFor(t.days[i + 1] ?? {})))?.id;
+}
+
+function renderPlanEditor(days = plans[me.memberId]?.days ?? {}, justPicked = false) {
   $app.innerHTML = `
     ${banner()}
     <header class="top"><h1>Mein Plan</h1></header>
     <div class="card">
+      <strong>Plan aus dem Trainingsquiz</strong>
+      <div class="templates">
+        <button type="button" class="template" id="quizPlan" aria-pressed="false"><b>${plans[me.memberId]?.quiz ? "Quiz wiederholen" : "Quiz machen"}</b><span class="muted small">Ziele, Stärken und Schwächen beantworten, dann bekommst du einen eigenen Plan.</span></button>
+      </div>
+    </div>
+    <div class="card">
       <strong>Einsteigerplan übernehmen</strong>
       <p class="muted small">Füllt die Tage unten aus. Danach kannst du alles anpassen. ${TEMPLATE_NOTE}</p>
       <div class="templates">
-        ${TEMPLATES.map(t => `<button type="button" class="template" data-id="${t.id}"><b>${esc(t.name)}</b><span class="muted small">${esc(t.info)}</span></button>`).join("")}
+        ${TEMPLATES.map(t => `<button type="button" class="template" data-id="${t.id}" aria-pressed="false"><b>${esc(t.name)}</b><span class="muted small">${esc(t.info)}</span></button>`).join("")}
       </div>
+      <p class="template-ok hidden" role="status">Unten eingetragen. Zum Schluss noch auf „Speichern“ tippen.</p>
     </div>
     <form id="planForm">
       ${WEEKDAY_LONG.map((name, i) => {
@@ -854,9 +882,19 @@ function renderPlanEditor(days = plans[me.memberId]?.days ?? {}) {
     </form>
     ${tabBar()}`;
 
-  $app.querySelectorAll(".template").forEach(b => b.onclick = () => {
+  const markTemplate = (picked) => {
+    const active = matchingTemplate([...$app.querySelectorAll(".workout-select")].map(s => s.value));
+    $app.querySelectorAll(".template[data-id]").forEach(b => {
+      b.classList.toggle("on", b.dataset.id === active);
+      b.setAttribute("aria-pressed", String(b.dataset.id === active));
+    });
+    $app.querySelector(".template-ok").classList.toggle("hidden", !(picked && active));
+  };
+  markTemplate(justPicked);
+  document.getElementById("quizPlan").onclick = openTrainQuiz;
+  $app.querySelectorAll(".template[data-id]").forEach(b => b.onclick = () => {
     const t = TEMPLATES.find(x => x.id === b.dataset.id);
-    renderPlanEditor(t.days);
+    renderPlanEditor(t.days, true);
   });
   $app.querySelectorAll(".workout-select").forEach(sel => sel.onchange = () => {
     const card = sel.closest(".day");
@@ -868,6 +906,7 @@ function renderPlanEditor(days = plans[me.memberId]?.days ?? {}) {
     notes.classList.toggle("hidden", sel.value === "rest");
     if (w) { notes.value = w.notes; notes.rows = Math.min(8, w.notes.split("\n").length + 1); }
     if (sel.value === "custom") { title.focus(); }
+    markTemplate(false);
   });
   document.getElementById("cancelPlan").onclick = () => { view = "training"; render(); };
   document.getElementById("planForm").onsubmit = async (e) => {
@@ -882,12 +921,143 @@ function renderPlanEditor(days = plans[me.memberId]?.days ?? {}) {
       const title = w ? w.title : (String(f.get(`t${i}`) ?? "").trim() || "Training");
       out[i] = { title, notes };
     }
-    const plan = { days: out };
+    const quiz = plans[me.memberId]?.quiz;
+    const plan = quiz ? { days: out, quiz } : { days: out };
     plans = { ...plans, [me.memberId]: plan };
     view = "training";
     render();
     window.scrollTo(0, 0);
     store.savePlan(me.coupleId, me.memberId, plan).catch(fail);
+  };
+  bindTabBar();
+}
+
+// ------------------------------------------------------------------ Trainingsquiz
+
+let trainAnswers = null;   // Antworten, solange der neue Plan noch nicht übernommen ist
+
+function openTrainQuiz() {
+  trainAnswers = null;
+  view = "plan-quiz";
+  render();
+  window.scrollTo(0, 0);
+}
+
+function renderTrainQuiz() {
+  const a = { ...DEFAULT_ANSWERS, ...(trainAnswers ?? plans[me.memberId]?.quiz ?? {}) };
+  const state = (id) => a.strong.includes(id) ? "strong" : a.weak.includes(id) ? "weak" : "";
+  const mark = { "": "", strong: "💪", weak: "🎯" };
+  const chip = (group, id, label, on) =>
+    `<button type="button" class="chip ${on ? "on" : ""}" data-group="${group}" data-id="${id}" aria-pressed="${on}">${esc(label)}</button>`;
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Trainingsquiz</h1></header>
+    <form id="trainQuiz">
+      <div class="card">
+        <strong>Was ist dein Ziel?</strong>
+        <p class="muted small">Wähle bis zu zwei. Das erste zählt am meisten.</p>
+        <div class="chips">${GOALS.map(g => chip("goals", g.id, `${g.emoji} ${g.label}`, a.goals.includes(g.id))).join("")}</div>
+      </div>
+      <div class="card">
+        <strong>Stärken und Schwächen</strong>
+        <p class="muted small">Einmal tippen = 💪 kann ich gut, zweimal = 🎯 daran will ich arbeiten, dreimal = neutral.</p>
+        <div class="chips">${AREAS.map(x =>
+          `<button type="button" class="chip area ${state(x.id)}" data-id="${x.id}">${mark[state(x.id)]} ${esc(x.label)}</button>`).join("")}</div>
+      </div>
+      <div class="card">
+        <strong>Wie viel Erfahrung hast du im Studio?</strong>
+        <div class="chips">${LEVELS.map(x => chip("level", x.id, x.label, a.level === x.id)).join("")}</div>
+      </div>
+      <div class="card">
+        <strong>Wie oft pro Woche?</strong>
+        <p class="muted small">Zum Einstieg reichen 2 bis 3 Tage.</p>
+        <div class="chips">${COUNTS.map(n => chip("count", n, `${n}×`, a.count === n)).join("")}</div>
+      </div>
+      <div class="card">
+        <strong>Welche Tage passen dir?</strong>
+        <p class="muted small">Ohne Auswahl verteilt die App die Tage selbst.</p>
+        <div class="chips">${WEEKDAYS.map((w, i) => chip("days", i + 1, w, a.days.includes(i + 1))).join("")}</div>
+      </div>
+      <div class="card">
+        <strong>Wie lange pro Training?</strong>
+        <div class="chips">${TIMES.map(n => chip("time", n, `${n} Min.`, a.time === n)).join("")}</div>
+      </div>
+      <div class="card">
+        <strong>Musst du etwas schonen?</strong>
+        <p class="muted small">Übungen, die das stark belasten, lässt der Plan weg. Bei Schmerzen bitte vorher ärztlich abklären.</p>
+        <div class="chips">${SPARE.map(x => chip("spare", x.id, x.label, a.spare.includes(x.id))).join("")}</div>
+      </div>
+      <button class="primary wide">Meinen Plan erstellen</button>
+      <button type="button" class="ghost" id="cancelTrainQuiz">Abbrechen</button>
+    </form>
+    ${tabBar()}`;
+
+  const max = { goals: 2 };
+  const single = ["level", "count", "time"];
+  const picked = { goals: [...a.goals] };   // Reihenfolge der Ziele merken
+  const setOn = (c, on) => { c.classList.toggle("on", on); c.setAttribute("aria-pressed", String(on)); };
+  $app.querySelectorAll(".chip[data-group]").forEach(c => c.onclick = () => {
+    const g = c.dataset.group;
+    const all = [...$app.querySelectorAll(`.chip[data-group="${g}"]`)];
+    if (single.includes(g)) return all.forEach(x => setOn(x, x === c));
+    const on = !c.classList.contains("on");
+    setOn(c, on);
+    if (!max[g]) return;
+    picked[g] = on ? [...picked[g], c.dataset.id] : picked[g].filter(id => id !== c.dataset.id);
+    if (picked[g].length > max[g]) picked[g].splice(1, 1);   // das zuletzt gewählte Zweitziel ersetzen
+    all.forEach(x => setOn(x, picked[g].includes(x.dataset.id)));
+  });
+  $app.querySelectorAll(".chip.area").forEach(c => c.onclick = () => {
+    const next = c.classList.contains("strong") ? "weak" : c.classList.contains("weak") ? "" : "strong";
+    c.classList.remove("strong", "weak");
+    if (next) c.classList.add(next);
+    c.textContent = `${mark[next]} ${AREAS.find(x => x.id === c.dataset.id).label}`.trim();
+  });
+  document.getElementById("cancelTrainQuiz").onclick = () => { view = "training"; render(); window.scrollTo(0, 0); };
+  document.getElementById("trainQuiz").onsubmit = (e) => {
+    e.preventDefault();
+    const on = (g) => [...$app.querySelectorAll(`.chip.on[data-group="${g}"]`)].map(c => c.dataset.id);
+    const areas = (cls) => [...$app.querySelectorAll(`.chip.area.${cls}`)].map(c => c.dataset.id);
+    trainAnswers = {
+      goals: picked.goals, strong: areas("strong"), weak: areas("weak"), level: on("level")[0],
+      count: Number(on("count")[0]), days: on("days").map(Number), time: Number(on("time")[0]), spare: on("spare"),
+    };
+    view = "plan-result";
+    render();
+    window.scrollTo(0, 0);
+  };
+  bindTabBar();
+}
+
+function renderPlanResult() {
+  const plan = buildPlan(trainAnswers);
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Dein Plan</h1></header>
+    <div class="card">
+      <strong>${Object.keys(plan.days).length}× pro Woche, bis zu ${plan.minutes} Minuten</strong>
+      <ul class="why">${plan.why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>
+    </div>
+    ${Object.entries(plan.days).map(([d, x]) => `
+      <div class="card">
+        <div class="muted small">${WEEKDAY_LONG[d - 1]}</div>
+        <strong>${esc(x.title)}</strong>
+        <ul class="exercises">${x.notes.split("\n").map(l => `<li>${esc(l)}</li>`).join("")}</ul>
+      </div>`).join("")}
+    <p class="muted small">${TEMPLATE_NOTE} Nach etwa 8 Wochen lohnt es sich, das Quiz zu wiederholen.</p>
+    <button class="primary wide" id="takePlan">Diesen Plan übernehmen</button>
+    ${plans[me.memberId] ? `<p class="muted small center">Ersetzt deinen bisherigen Plan.</p>` : ""}
+    <button class="ghost" id="changeAnswers">Antworten ändern</button>
+    ${tabBar()}`;
+  document.getElementById("changeAnswers").onclick = () => { view = "plan-quiz"; render(); window.scrollTo(0, 0); };
+  document.getElementById("takePlan").onclick = () => {
+    const next = { days: plan.days, quiz: trainAnswers };
+    plans = { ...plans, [me.memberId]: next };
+    trainAnswers = null;
+    view = "training";
+    render();
+    window.scrollTo(0, 0);
+    store.savePlan(me.coupleId, me.memberId, next).catch(fail);
   };
   bindTabBar();
 }
