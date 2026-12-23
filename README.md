@@ -29,7 +29,7 @@ Für Firebase reicht ein Google-Konto. Eine Kreditkarte ist im Spark-Tarif nicht
 
 ## Sofort ausprobieren (ohne Einrichtung)
 
-Solange `firebase-config.js` leer ist, läuft die App im **Testmodus**: Alles bleibt in einem Browser, zwei Tabs spielen zwei Handys.
+Die App ist fertig mit dem Firebase-Projekt `wir-zwei-5ca39` verbunden. Leert man in `firebase-config.js` den Wert `apiKey`, läuft sie im **Testmodus**: Alles bleibt in einem Browser, zwei Tabs spielen zwei Handys.
 
 ```bash
 cd PaarWeb
@@ -37,7 +37,9 @@ python3 -m http.server 8000
 ```
 Dann `http://localhost:8000` öffnen, Namen eingeben, QR-Code erstellen. Den Link unter „Link teilen“ (oder in der Adresszeile nach `#join=`) in einem **neuen Tab** öffnen, zweiten Namen eingeben. Ab jetzt könnt ihr in beiden Tabs abstimmen und den Einkaufszettel benutzen.
 
-## Einrichten für zwei echte Handys (ca. 15 Minuten)
+## So wurde es eingerichtet
+
+Die Schritte 1 bis 3 sind erledigt (Datenbank in Frankfurt, kostenloser Spark-Tarif, Webseite auf GitHub Pages unter https://4h58859rdy-del.github.io/wir-zwei/). Sie stehen hier nur, falls ihr einmal umziehen wollt. Für euch bleibt Schritt 4.
 
 ### 1. Firebase-Projekt anlegen
 1. [console.firebase.google.com](https://console.firebase.google.com) öffnen, mit Google-Konto anmelden.
@@ -72,10 +74,10 @@ firebase deploy
 
 ## Annahmen und Grenzen
 
-- **Sicherheit:** Die Paar-ID im QR-Code ist ein 24-stelliger Zufallsschlüssel. Wer ihn nicht hat, kommt nicht an eure Daten, und niemand kann eine Liste aller Paare abrufen. Es gibt aber keine Passwörter. Den QR-Code also nicht öffentlich posten. Gespeichert werden nur Vornamen, Ja/Nein-Stimmen und der Einkaufszettel.
+- **Sicherheit:** Die Paar-ID im QR-Code ist ein 24-stelliger Zufallsschlüssel. Wer ihn nicht hat, kommt nicht an eure Daten, und niemand kann eine Liste aller Paare abrufen. Es gibt aber keine Passwörter. Den QR-Code also nicht öffentlich posten. Gespeichert werden Vornamen, Stimmen, Einkaufszettel, Trainings- und Essenspläne, Gewichte und Essensvorlieben (auch Unverträglichkeiten). Der Standort kommt nur dazu, wenn man ihn einschaltet, grob gerundet und ohne Verlauf.
 - **Keine Push-Mitteilungen** in Version 1. Auf dem iPhone bräuchte das einen kleinen Server. Die App aktualisiert sich live, solange sie offen ist.
 - **Vorschläge** kommen aus einer festen Liste (73 Ideen: 60 allgemeine, 13 aus eurer Gegend; pro Tag 1 aus der Gegend + 2 allgemeine). Öffnungszeiten vorher kurz prüfen. KI-Vorschläge aus aktuellen Web-Trends sind der nächste Schritt.
-- Getestet im Testmodus mit Chrome (Kopplung, Abstimmung, Match, Einkaufszettel, dritte Person wird abgelehnt). Die Firebase-Verbindung konnte ich ohne euer Firebase-Projekt nicht live testen.
+- Getestet mit zwei getrennten Chrome-Browsern an der echten Datenbank (Kopplung, Abstimmung, Match, Entfernung, Einkaufszettel, Trainingsplan, dritte Person wird abgelehnt). Auf echten iPhones noch nicht getestet.
 
 ## Dateien
 
@@ -84,7 +86,7 @@ index.html            Startseite
 app.js                Oberfläche und Ablauf
 store.js              Datenspeicher (Firebase oder Testmodus)
 suggestions.js        Vorschlagskatalog und Tagesauswahl
-firebase-config.js    HIER eure Firebase-Werte eintragen
+firebase-config.js    Werte des Firebase-Projekts
 firestore.rules       Sicherheitsregeln für die Datenbank
 styles.css, manifest.webmanifest, sw.js, icon-*.png
 vendor/               QR-Code-Bibliothek und Firebase-SDK (lokal, kein CDN nötig)

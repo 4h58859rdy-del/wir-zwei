@@ -1,6 +1,6 @@
 // Minimaler Service Worker: hält die App-Dateien offline bereit.
 // Die Daten selbst kommen live aus Firebase.
-const CACHE = "wir-zwei-v19";
+const CACHE = "wir-zwei-v20";
 const FILES = ["./", "index.html", "styles.css", "app.js", "store.js", "suggestions.js",
   "firebase-config.js", "vendor/qrcode.js", "vendor/firebase.js", "figures.js", "location.js", "training.js", "trainingquiz.js", "exercise-images.js", "recipes.js", "cooking.js", "cooking2.js", "photos.js", "figures/lena.png", "figures/florian.png", "icon-180.png", "icon-192.png"];
 

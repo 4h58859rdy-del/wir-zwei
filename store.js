@@ -53,10 +53,15 @@ class FirebaseStore {
     });
   }
 
-  // cb bekommt { members, shuffles } oder null
-  watchCouple(coupleId, cb) {
-    return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId),
-      (snap) => cb(snap.exists() ? { members: snap.data().members || {}, shuffles: snap.data().shuffles || {} } : null),
+  // cb bekommt { members, shuffles } oder null (Paar gibt es nicht).
+  // offline() kommt, wenn der Server nicht antwortet und nichts zwischengespeichert ist.
+  watchCouple(coupleId, cb, offline = () => {}) {
+    return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId), { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.exists()) cb({ members: snap.data().members || {}, shuffles: snap.data().shuffles || {} });
+        else if (snap.metadata.fromCache) offline();
+        else cb(null);
+      },
       (err) => console.error(err));
   }
 

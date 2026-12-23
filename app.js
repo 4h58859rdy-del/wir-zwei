@@ -18,19 +18,32 @@ const store = await createStore();
 // weil iOS einer Web-App auf dem Home-Bildschirm einen eigenen Speicher gibt.
 const idStore = store.isLocal ? sessionStorage : localStorage;
 const KEY = "paar-identity";
+// Beendete Verbindungen. Ein altes Symbol auf dem Home-Bildschirm trägt sie noch in
+// der Adresse und würde sonst bei jedem Öffnen dorthin zurückspringen.
+const ENDED_KEY = "paar-beendet";
+
+function endedCouples() {
+  try { return JSON.parse(idStore.getItem(ENDED_KEY)) || []; } catch { return []; }
+}
 
 function loadIdentity() {
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("c") && h.get("m") && h.get("n")) {
+  if (h.get("c") && h.get("m") && h.get("n") && !endedCouples().includes(h.get("c"))) {
     const id = { coupleId: h.get("c"), memberId: h.get("m"), name: h.get("n") };
     saveIdentity(id);
     return id;
   }
-  try { return JSON.parse(idStore.getItem(KEY)) || {}; } catch { return {}; }
+  try {
+    const id = JSON.parse(idStore.getItem(KEY)) || {};
+    // Auch die Adresse auffrischen, aber einen gerade gescannten Code nicht überschreiben.
+    if (id.coupleId && !h.get("join")) saveIdentity(id);
+    return id;
+  } catch { return {}; }
 }
 
 function saveIdentity(id) {
   idStore.setItem(KEY, JSON.stringify(id));
+  if (id.coupleId) idStore.setItem(ENDED_KEY, JSON.stringify(endedCouples().filter(c => c !== id.coupleId)));
   // Identität in die Adresse schreiben, damit "Zum Home-Bildschirm" sie mitnimmt.
   if (id.coupleId && id.memberId && id.name) {
     const h = new URLSearchParams({ c: id.coupleId, m: id.memberId, n: id.name });
@@ -43,6 +56,7 @@ const pendingJoin = new URLSearchParams(location.hash.slice(1)).get("join");
 
 // ------------------------------------------------------------------ Zustand
 let members = null;           // { memberId: name } oder null
+let loadedCouple = null;      // Paar-ID, zu der die Datenbank schon geantwortet hat
 let votes = [];
 let items = [];
 let prefs = NO_PREFS;          // gelernt aus allen Stimmen vor heute
@@ -69,6 +83,7 @@ let view = "today";           // "today" | "shop" | "settings"
 let today = dayKey();
 let unsub = [];
 let errorText = "";
+const OFFLINE = "Keine Verbindung zum Internet. Sobald du online bist, geht es weiter.";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -99,6 +114,7 @@ function joinUrl(coupleId) {
 function render() {
   if (!me.name) return renderWelcome();
   if (!me.coupleId) return renderPairing();
+  if (loadedCouple !== me.coupleId) return renderConnecting();
   if (!partner()) return renderWaiting();
   if (view === "settings") return renderSettings();
   if (view === "shop") return renderShopping();
@@ -224,6 +240,7 @@ function renderPairing() {
     try {
       me.coupleId = await store.createCouple({ id: me.memberId, name: me.name });
       saveIdentity(me);
+      errorText = "";
       start();
     } catch (err) {
       console.error(err);
@@ -232,6 +249,15 @@ function renderPairing() {
       render();
     }
   };
+}
+
+function renderConnecting() {
+  $app.innerHTML = `
+    ${banner()}
+    <section class="center">
+      ${avatar(me.name, "lg")}
+      <h1>Verbinde …</h1>
+    </section>`;
 }
 
 function renderWaiting() {
@@ -1307,15 +1333,7 @@ function renderSettings() {
   document.getElementById("unpair").onclick = () => {
     if (!confirm("Wirklich trennen? Ihr müsst euch danach neu verbinden.")) return;
     if (sharingLocation) setSharing(false);
-    stop();
-    me = { name: me.name, memberId: me.memberId };
-    idStore.setItem(KEY, JSON.stringify(me));
-    history.replaceState(null, "", location.pathname);
-    members = null;
-    votes = [];
-    items = [];
-    view = "today";
-    render();
+    endCouple();
   };
 }
 
@@ -1354,13 +1372,45 @@ function stop() {
   stopGeo = null;
 }
 
+// Verbindung auf diesem Handy beenden. Der Name bleibt, danach kann man neu koppeln.
+function endCouple() {
+  stop();
+  idStore.setItem(ENDED_KEY, JSON.stringify([...new Set([...endedCouples(), me.coupleId])]));
+  me = { name: me.name, memberId: me.memberId };
+  idStore.setItem(KEY, JSON.stringify(me));
+  history.replaceState(null, "", location.pathname);
+  members = null;
+  votes = [];
+  items = [];
+  view = "today";
+  render();
+}
+
 function start() {
   stop();
   today = dayKey();
-  unsub.push(store.watchCouple(me.coupleId, (c) => {
-    members = c?.members ?? null;
-    shuffles = c?.shuffles ?? {};
-    if (c === null) errorText = "Euer Paar wurde nicht gefunden.";
+  const coupleId = me.coupleId;
+  if (loadedCouple !== coupleId) render();
+  let gone;
+  unsub.push(store.watchCouple(coupleId, (c) => {
+    clearTimeout(gone);
+    if (c === null) {
+      // Das Paar gibt es nicht, zum Beispiel weil es noch aus dem Testmodus stammt.
+      // Kurz warten, damit ein einzelner Aussetzer niemanden trennt.
+      gone = setTimeout(() => {
+        if (me.coupleId !== coupleId) return;
+        errorText = "Diese Verbindung gibt es nicht mehr. Erstelle einmal einen neuen QR-Code.";
+        endCouple();
+      }, 1500);
+      return;
+    }
+    loadedCouple = coupleId;
+    if (errorText === OFFLINE) errorText = "";
+    members = c.members;
+    shuffles = c.shuffles ?? {};
+    render();
+  }, () => {
+    errorText = OFFLINE;
     render();
   }));
   unsub.push(store.watchVotes(me.coupleId, today, (list) => {
