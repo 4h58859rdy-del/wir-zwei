@@ -19,6 +19,7 @@ Eine Web-App, die ihr auf beiden iPhones wie eine normale App auf den Home-Bilds
 - **Beispielfotos:** Zu jedem Gericht gibt es ein Foto von Wikimedia Commons in `photos/`, auf 16:9 zugeschnitten. Urheber, Lizenz und Quelle stehen in `photos.js` und in der App unter dem geöffneten Rezept. Bei einem neuen Foto den Nachweis immer mit eintragen. Gerichte ohne Foto zeigen ihr Emoji.
 - **Gemeinsamer Einkaufszettel:** hinzufügen, abhaken, löschen. Änderungen erscheinen sofort auf dem anderen Handy.
 - **Einkaufszettel mit Siri:** „Hey Siri, Einkaufszettel“, Siri fragt „Was fehlt?“, die Antwort landet auf dem Zettel. Dafür baut jede Person einmal einen Kurzbefehl auf dem eigenen iPhone, die bebilderte Anleitung führt Schritt für Schritt durch und steht im Tab *Mehr* (Texte und Bilder in `siri-guide.js`, Adresse und Inhalt in `siri.js`). Der Kurzbefehl enthält die Paar-ID, also nicht öffentlich teilen.
+- **App aktualisieren:** Vom Home-Bildschirm aus gibt es kein Neuladen, dafür den Knopf „Jetzt aktualisieren“ im Tab *Mehr*. Er holt die neueste Version, Verbindung und Daten bleiben erhalten.
 - Live-Synchronisierung, funktioniert offline (zeigt dann den letzten Stand).
 
 ## Was kostenlos ist und warum

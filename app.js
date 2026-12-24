@@ -1438,6 +1438,12 @@ function renderSettings() {
         <div class="who">${avatar(me.name, "sm")} Ich: <strong>${esc(me.name)}</strong></div>
         <div class="who">${p ? avatar(p.name, "sm") : ""} Partner: <strong>${esc(p?.name ?? "noch nicht verbunden")}</strong></div>
       </div>
+      <div class="card">
+        <strong>App aktualisieren</strong>
+        <p class="muted small">Lädt die App neu und holt die neueste Version. Eure Verbindung und alle Daten bleiben erhalten.</p>
+        <button id="refreshApp" class="soft">Jetzt aktualisieren</button>
+        <p id="refreshNote" class="muted small" role="status">${justRefreshed ? `✓ Aktualisiert um ${loadedAt} Uhr` : ""}</p>
+      </div>
       ${locationCard()}
       <div class="card">
         <strong>Einkaufszettel mit Siri</strong>
@@ -1454,12 +1460,57 @@ function renderSettings() {
     ${tabBar()}`;
   bindTabBar();
   document.getElementById("locToggle").onchange = (e) => setSharing(e.target.checked);
+  document.getElementById("refreshApp").onclick = refreshApp;
   document.getElementById("openSiri").onclick = () => openSiriStep(loadSiriStep() ?? 0);
   document.getElementById("unpair").onclick = () => {
     if (!confirm("Wirklich trennen? Ihr müsst euch danach neu verbinden.")) return;
     if (sharingLocation) setSharing(false);
     endCouple();
   };
+}
+
+// Vom Home-Bildschirm aus hat die App keinen Neu-laden-Knopf, deshalb gibt es einen unter „Mehr“.
+// Die Identität steht in der Adresse und im Speicher und übersteht das Neuladen.
+const REFRESHED_KEY = "paar-aktualisiert";
+const justRefreshed = sessionStorage.getItem(REFRESHED_KEY) === "1";
+sessionStorage.removeItem(REFRESHED_KEY);
+const loadedAt = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+
+const wait = (ms) => new Promise(done => setTimeout(done, ms));
+
+// Holt einen neuen Service Worker und wartet, bis er übernommen hat. Ohne Netz: Fehler.
+async function updateWorker() {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (!reg) return;
+  await reg.update();
+  const worker = reg.installing ?? reg.waiting;
+  if (!worker) return;
+  await new Promise(done => {
+    const check = () => { if (["activated", "redundant"].includes(worker.state)) done(); };
+    worker.addEventListener("statechange", check);
+    check();
+  });
+}
+
+async function refreshApp() {
+  // Die Seite kann währenddessen neu gezeichnet werden, deshalb jedes Mal frisch suchen.
+  const show = (busy, note) => {
+    const button = document.getElementById("refreshApp");
+    if (!button) return;
+    button.disabled = busy;
+    button.textContent = busy ? "Wird aktualisiert …" : "Jetzt aktualisieren";
+    document.getElementById("refreshNote").textContent = note;
+  };
+  show(true, "");
+  try {
+    await Promise.race([updateWorker(), wait(10000)]);
+  } catch (err) {
+    console.error(err);
+    show(false, "Das hat nicht geklappt. Bist du online?");
+    return;
+  }
+  sessionStorage.setItem(REFRESHED_KEY, "1");
+  location.reload();
 }
 
 // Anleitung für den Siri-Kurzbefehl: ein Schritt pro Seite. Der Stand wird gemerkt, weil man
@@ -1699,7 +1750,8 @@ if (pendingJoin && me.name && me.memberId && me.coupleId !== pendingJoin) {
   await join(pendingJoin);
 } else if (me.coupleId) {
   siriStep = loadSiriStep() ?? 0;
-  if (siriStep) view = "siri";   // mitten in der Anleitung: dort weitermachen
+  if (justRefreshed) view = "settings";
+  else if (siriStep) view = "siri";   // mitten in der Anleitung: dort weitermachen
   start();
 } else {
   render();
