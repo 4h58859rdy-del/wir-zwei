@@ -5,7 +5,7 @@ import { FIGURES, figureFor } from "./figures.js";
 import * as geo from "./location.js";
 import * as siri from "./siri.js";
 import { GUIDE as siriGuide } from "./siri-guide.js";
-import { ING, STYLES, RECIPES, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
+import { ING, STYLES, RECIPES, matchesSearch, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
@@ -79,6 +79,7 @@ let currentWeek = weekKey();
 let mealInfo = {};             // Rezeptbuch und Verlauf je Rezept, siehe store.saveMealInfo
 let bookTab = "saved";         // Rezeptbuch: "saved" oder "all"
 let bookStyle = "";            // Filter nach Küchenrichtung
+let bookQuery = "";            // Suche in den gespeicherten Rezepten
 let openBookRecipe = null;     // im Rezeptbuch aufgeklapptes Rezept
 let openRecipes = new Set();
 let have = {};                 // Einkaufsliste aus dem Plan: { key: true } = haben wir schon              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
@@ -157,6 +158,7 @@ const ICONS = {
   training: svg('<path d="M6.5 7v10M17.5 7v10M3.8 9.5v5M20.2 9.5v5M6.5 12h11"/>'),
   shuffle: svg('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21M3 17h3.5c1.6 0 2.8-1.3 3.9-3M14 10c1-1.7 2.2-3 3.5-3H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>'),
   link: svg('<path d="M9 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V15M13.5 4H20v6.5M20 4l-9 9"/>'),
+  search: svg('<circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.6 15.6 4.6 4.6"/>'),
   more: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/>'),
 };
 
@@ -665,7 +667,8 @@ function renderCookbook() {
   const base = bookTab === "saved" ? savedRecipes() : all;
   const styles = Object.keys(STYLES).filter(k => base.some(r => r.style === k));
   if (!styles.includes(bookStyle)) bookStyle = "";
-  const list = base.filter(r => !bookStyle || r.style === bookStyle).sort((a, b) => a.title.localeCompare(b.title, "de"));
+  const query = bookTab === "saved" ? bookQuery.trim() : "";
+  const list = base.filter(r => (!bookStyle || r.style === bookStyle) && matchesSearch(r, query)).sort((a, b) => a.title.localeCompare(b.title, "de"));
   const card = (r) => {
     const isOpen = openBookRecipe === r.id;
     const info = mealInfo[r.id] ?? {};
@@ -696,21 +699,48 @@ function renderCookbook() {
           ${recipeBody(r)}` : ""}
       </article>`;
   };
-  $app.innerHTML = `
-    ${banner()}
-    <header class="top"><h1>Rezeptbuch</h1></header>
-    <div class="segmented" role="group">
-      <button data-tab="saved" class="${bookTab === "saved" ? "on" : ""}" aria-pressed="${bookTab === "saved"}">Unsere Lieblinge (${savedRecipes().length})</button>
-      <button data-tab="all" class="${bookTab === "all" ? "on" : ""}" aria-pressed="${bookTab === "all"}">Alle Gerichte (${all.length})</button>
-    </div>
+  const empty = query
+    ? `<div class="card center"><strong>Nichts gefunden</strong>
+      <p class="muted small">Kein gespeichertes Rezept${bookStyle ? ` unter „${esc(STYLES[bookStyle].label)}“` : ""} passt zu „${esc(query)}“.</p></div>`
+    : `<div class="card center"><strong>Noch nichts gespeichert</strong>
+      <p class="muted small">Tippt bei einem Gericht auf das Herz. Dann findet ihr es hier wieder und könnt es jederzeit einplanen.</p></div>`;
+
+  // Das Suchfeld bleibt beim Neuzeichnen stehen, sonst geht beim Tippen die Tastatur zu.
+  if (!document.getElementById("bookResults")) {
+    $app.innerHTML = `
+      <div id="bookBanner"></div>
+      <header class="top"><h1>Rezeptbuch</h1></header>
+      <div class="segmented" id="bookTabs" role="group"></div>
+      <div class="search" id="bookSearchRow">
+        ${ICONS.search}
+        <input type="text" id="bookSearch" placeholder="Rezept oder Zutat suchen" aria-label="Gespeicherte Rezepte durchsuchen"
+          maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+        <button id="clearSearch" aria-label="Suche löschen">✕</button>
+      </div>
+      <div id="bookResults"></div>
+      <button class="ghost" id="backFood">Zurück zur Woche</button>
+      <div id="bookTabBar"></div>`;
+    const input = document.getElementById("bookSearch");
+    input.value = bookQuery;
+    const search = (text) => { bookQuery = text; openBookRecipe = null; render(); };
+    input.oninput = () => search(input.value);
+    input.onkeydown = (e) => { if (e.key === "Enter") input.blur(); };
+    document.getElementById("clearSearch").onclick = () => { input.value = ""; search(""); input.focus(); };
+    document.getElementById("backFood").onclick = () => { view = "food"; render(); window.scrollTo(0, 0); };
+  }
+  document.getElementById("bookBanner").innerHTML = banner();
+  document.getElementById("bookTabs").innerHTML = `
+    <button data-tab="saved" class="${bookTab === "saved" ? "on" : ""}" aria-pressed="${bookTab === "saved"}">Unsere Lieblinge (${savedRecipes().length})</button>
+    <button data-tab="all" class="${bookTab === "all" ? "on" : ""}" aria-pressed="${bookTab === "all"}">Alle Gerichte (${all.length})</button>`;
+  document.getElementById("bookSearchRow").hidden = bookTab !== "saved" || !(base.length || bookQuery);
+  document.getElementById("clearSearch").hidden = !bookQuery;
+  document.getElementById("bookResults").innerHTML = `
     ${styles.length > 1 ? `<div class="chips filter">
       <button class="chip ${bookStyle ? "" : "on"}" data-style="">Alle</button>
       ${styles.map(k => `<button class="chip ${bookStyle === k ? "on" : ""}" data-style="${k}">${esc(STYLES[k].label)}</button>`).join("")}
     </div>` : ""}
-    ${list.map(card).join("") || `<div class="card center"><strong>Noch nichts gespeichert</strong>
-      <p class="muted small">Tippt bei einem Gericht auf das Herz. Dann findet ihr es hier wieder und könnt es jederzeit einplanen.</p></div>`}
-    <button class="ghost" id="backFood">Zurück zur Woche</button>
-    ${tabBar()}`;
+    ${list.map(card).join("") || empty}`;
+  document.getElementById("bookTabBar").innerHTML = tabBar();
 
   bindHearts();
   $app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { bookTab = b.dataset.tab; openBookRecipe = null; render(); });
@@ -721,7 +751,6 @@ function renderCookbook() {
     if (openBookRecipe) $app.querySelector(`[data-recipe="${openBookRecipe}"]`)?.scrollIntoView({ block: "start" });
   });
   document.getElementById("bookPlan")?.addEventListener("click", () => planRecipe(openBookRecipe, document.getElementById("bookDay").value));
-  document.getElementById("backFood").onclick = () => { view = "food"; render(); window.scrollTo(0, 0); };
   bindTabBar();
 }
 
@@ -844,7 +873,7 @@ function renderFood() {
       ${profiles().length < 2 ? `<p class="muted small center">Tipp: Wenn ihr beide das Quiz macht, passt der Plan besser.</p>` : ""}`}
     ${tabBar()}`;
 
-  document.getElementById("openBook").onclick = () => { view = "cookbook"; bookTab = savedRecipes().length ? "saved" : "all"; bookStyle = ""; openBookRecipe = null; render(); window.scrollTo(0, 0); };
+  document.getElementById("openBook").onclick = () => { view = "cookbook"; bookTab = savedRecipes().length ? "saved" : "all"; bookStyle = ""; bookQuery = ""; openBookRecipe = null; render(); window.scrollTo(0, 0); };
   bindHearts();
   document.getElementById("startQuiz")?.addEventListener("click", () => { view = "quiz"; render(); window.scrollTo(0, 0); });
   document.getElementById("cheatDay")?.addEventListener("change", (e) => setCheatDay(e.target.value));
