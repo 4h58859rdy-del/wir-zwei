@@ -1,11 +1,12 @@
 // Minimaler Service Worker: hält die App-Dateien offline bereit.
 // Die Daten selbst kommen live aus Firebase.
-const CACHE = "wir-zwei-v28";
+const CACHE = "wir-zwei-v29";
 const FILES = ["./", "index.html", "styles.css", "app.js", "store.js", "suggestions.js", "links.js",
   "firebase-config.js", "vendor/qrcode.js", "vendor/firebase.js", "figures.js", "location.js", "siri.js", "siri-guide.js", "training.js", "trainingquiz.js", "exercise-images.js", "recipes.js", "cooking.js", "cooking2.js", "cooking-cheat.js", "photos.js", "figures/lena.png", "figures/florian.png", "icon-180.png", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
+  e.waitUntil(caches.open(CACHE).then(c =>
+    c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))));
   self.skipWaiting();
 });
 
@@ -16,10 +17,23 @@ self.addEventListener("activate", (e) => {
 });
 
 // Netzwerk zuerst (damit Updates sofort ankommen), Cache als Rückfall.
+// GitHub Pages erlaubt dem Browser, Dateien 10 Minuten lang ungefragt wiederzuverwenden.
+// Deshalb fragt "no-cache" jedes Mal nach, ob es eine neuere gibt, und dieselbe Angabe in der
+// Antwort sorgt dafür, dass der Browser auch beim Neuladen wieder hier nachfragt.
+// Bilder ändern sich kaum und sind ausgenommen.
+async function fresh(request) {
+  const res = await fetch(request, { cache: "no-cache" });
+  const headers = new Headers(res.headers);
+  headers.set("Cache-Control", "no-cache");
+  headers.delete("Content-Encoding");   // GitHub liefert gepackt, hier ist es schon entpackt
+  headers.delete("Content-Length");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    (e.request.destination === "image" ? fetch(e.request) : fresh(e.request)).then(res => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return res;
