@@ -355,6 +355,11 @@ button.book-link { width: 100%; display: flex; align-items: center; gap: 12px; t
 .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border-radius: 10px; background: var(--fill-2); margin-bottom: 12px; }
 .segmented button { padding: 8px 6px; border-radius: 8px; background: transparent; font-size: 14px; }
 .segmented button.on { background: #fff; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+.search { position: relative; margin-bottom: 12px; }
+.search[hidden], .search button[hidden] { display: none; }
+.search svg { position: absolute; left: 12px; top: 50%; width: 20px; height: 20px; margin-top: -10px; color: var(--muted); pointer-events: none; }
+.search input { background: var(--card); padding-left: 40px; padding-right: 46px; }
+.search button { position: absolute; right: 0; top: 0; width: 44px; height: 100%; padding: 0; background: none; color: var(--muted); font-size: 15px; }
 .chips.filter { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 4px; padding: 2px 16px 8px; scrollbar-width: none; }
 .chips.filter::-webkit-scrollbar { display: none; }
 .chips.filter .chip { flex: 0 0 auto; background: var(--card); }

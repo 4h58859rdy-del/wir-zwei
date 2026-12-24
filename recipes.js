@@ -438,6 +438,18 @@ export function makeWeekPlan(profiles, info = {}, week = weekKey(), cheatDay = 6
   return days;
 }
 
+// Für die Suche: klein geschrieben, Umlaute als „ae“ und als „a“, damit beide Schreibweisen treffen.
+const plain = (s) => s.toLowerCase().replace(/ß/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const spelled = (s) => plain(s.normalize("NFC").toLowerCase().replace(/[äöü]/g, c => ({ ä: "ae", ö: "oe", ü: "ue" })[c]));
+
+/** Passt das Rezept zur Suche? Jedes Wort muss in Name, Küchenrichtung oder Zutaten vorkommen. */
+export function matchesSearch(r, query) {
+  const text = [r.title, STYLES[r.style].label, ...r.i.map(([k]) => ING[k].name)].join(" ");
+  const hay = ` ${plain(text)} ${spelled(text)}`.replace(/[^a-z0-9]+/g, " ");
+  // Ganz kurze Wörter nur am Wortanfang, sonst findet „Ei“ auch jeden Reis.
+  return plain(query).split(/[^a-z0-9]+/).filter(Boolean).every(w => hay.includes(w.length < 3 ? ` ${w}` : w));
+}
+
 export const recipeById = (id) => RECIPES.find(r => r.id === id);
 
 /** Summiert die Zutaten aller Rezepte der Woche. */
