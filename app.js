@@ -351,14 +351,21 @@ function renderWaiting() {
   };
 }
 
+/** Die drei Vorschläge, die gerade auf „Heute“ stehen. */
+const currentIdeas = () => suggestionsFor(today, me.coupleId, shuffles[today] ?? 0, new Date(), prefs);
+
 function renderToday() {
   const p = partner();
-  const list = suggestionsFor(today, me.coupleId, shuffles[today] ?? 0, new Date(), prefs).map(s => {
+  const list = currentIdeas().map(s => {
     const mine = votes.find(v => v.suggestionId === s.id && v.memberId === me.memberId)?.value;
     const theirs = votes.find(v => v.suggestionId === s.id && v.memberId === p.id)?.value;
     return { s, mine, theirs, match: mine === 1 && theirs === 1 };
   });
-  const matches = list.filter(r => r.match);
+  // Matches von heute ohne Tag, auch aus schon weggemischten Vorschlägen. Was auf einen Tag
+  // gelegt ist, verschwindet hier und steht nur noch im Wochenplan.
+  const { open: matches, days } = weekPlan(votes, activities, today);
+  const planned = new Set(days.flatMap(d => d.items.map(a => a.s.id)));
+  const visible = list.filter(r => !planned.has(r.s.id));
 
   const partnerLine = (r) => {
     const n = esc(p.name);
@@ -386,11 +393,14 @@ function renderToday() {
     ${matches.length ? `
       <div class="match-banner">
         ${duo(me.name, p.name, "on-banner")}
-        <strong>🎉 Ihr habt ein Match!</strong>
+        <strong>🎉 ${matches.length > 1 ? `Ihr habt ${matches.length} Matches!` : "Ihr habt ein Match!"}</strong>
         <div>${matches.map(m => esc(m.s.title)).join(" · ")}</div>
-        <button id="planMatch">In den Wochenplan</button>
+        <div class="small saved">✓ Im Wochenplan gespeichert</div>
+        <button id="planMatch">Tag aussuchen</button>
       </div>` : ""}
-    ${list.map(r => `
+    ${visible.length ? "" : `<div class="card center"><strong>Alles eingeplant 🎉</strong>
+      <p class="muted small">Die heutigen Ideen stehen im Wochenplan. Holt euch neue, wenn ihr mögt.</p></div>`}
+    ${visible.map(r => `
       <article class="card ${r.match ? "is-match" : ""}">
         <div class="card-head">
           <span class="emoji">${r.s.emoji}</span>
@@ -408,8 +418,8 @@ function renderToday() {
         </div>
         <div class="muted small partner">${partnerLine(r)}</div>
       </article>`).join("")}
-    <button id="reshuffle" class="ghost shuffle">🔀 Neue Vorschläge mischen</button>
-    <p class="muted small center">Morgen gibt's sowieso neue.</p>
+    <button id="reshuffle" class="ghost shuffle">🔀 Neue Vorschläge holen</button>
+    <p class="muted small center">Was euch beiden gefällt, bleibt im Wochenplan.</p>
     ${tabBar()}`;
 
   $app.querySelectorAll(".votes button").forEach(b => b.onclick = () =>
@@ -1873,8 +1883,9 @@ async function vote(suggestionId, value) {
 }
 
 async function reshuffle() {
-  const hasVotes = votes.length > 0;
-  if (hasVotes && !confirm("Neue Vorschläge mischen? Die drei aktuellen verschwinden für euch beide.")) return;
+  // Matches bleiben im Wochenplan. Nachfragen nur, wenn eine Stimme noch auf die andere wartet.
+  const waiting = currentIdeas().some(s => votes.filter(v => v.suggestionId === s.id).length === 1);
+  if (waiting && !confirm("Neue Vorschläge holen? Ihr habt noch nicht beide über alles abgestimmt. In den Wochenplan kommt nur, wozu ihr beide Ja gesagt habt.")) return;
   const next = (shuffles[today] ?? 0) + 1;
   shuffles = { ...shuffles, [today]: next };
   render();
