@@ -9,6 +9,7 @@ Eine Web-App, die ihr auf beiden iPhones wie eine normale App auf den Home-Bilds
 - **Weblink zu jeder Idee:** offizielle Seite, Anbieter in der Nähe, Anleitung oder eine Karten-Suche. Ändern in `links.js` (Adresse und Beschriftung je Idee).
 - **Abstimmen** mit 👍 / 👎. Die Stimme des anderen wird erst sichtbar, wenn du selbst abgestimmt hast. Doppeltes Ja = **Match** 🎉.
 - **Wochenplan:** Unter *Heute › Wochenplan* sammeln sich eure Matches. Ihr zieht sie am Griff auf einen Tag dieser oder der nächsten Woche, oder tippt sie an und wählt den Tag. Der Plan ist gemeinsam, jede Änderung erscheint sofort auf dem anderen Handy. Erledigtes abhaken; was in einer vergangenen Woche nicht abgehakt wurde, liegt wieder bei „Noch ohne Tag“ (Regeln in `week.js`).
+- **Wunschliste:** Unter *Heute › Wunschliste* führt jede Person ihre eigene Liste: Name, dazu auf Wunsch Notiz, bis zu 4 Fotos und ein Weblink. Die Liste der anderen Person ist nur zum Ansehen. Fotos werden wie bei den Rezepten verkleinert und ohne Aufnahmeort gespeichert (`wishes.js`).
 - **Lernt eure Vorlieben:** Aus euren bisherigen Stimmen merkt sich die App, welche Arten von Unternehmungen ihr mögt (z. B. Gemütlich, Aktiv, Kultur), und schlägt davon mehr vor. Gemeinsam abgelehnte Ideen kommen kaum noch, Matches dürfen wiederkommen. Etwas Zufall bleibt immer. Die Übersicht steht im Tab *Mehr* unter „Das mögt ihr“.
 - **Neue Vorschläge holen:** Per Knopf gibt's jederzeit drei neue, für beide gleich. Matches bleiben im Wochenplan. Sobald eins auf einem Tag liegt, verschwindet es aus *Heute*.
 - **Entfernung zwischen euch:** eigenes Widget auf *Heute*; je näher ihr euch seid, desto näher rücken die Figuren zusammen. Freiwillig, jede Person schaltet es auf dem eigenen Handy ein (im Widget oder im Tab *Mehr*). Gespeichert wird nur eine grobe Position (ca. 1 km) und nur der letzte Stand, beim Ausschalten wird sie gelöscht. Keine Karte, kein Verlauf. Haben beide sie eingeschaltet, aktualisiert sie sich beim Öffnen und danach jede Minute von selbst, solange die App offen ist (grüner Punkt „Aktuell“). Bei geschlossener App bleibt der letzte Standort stehen, sein Alter steht dabei.
@@ -83,7 +84,7 @@ firebase deploy
 
 ## Annahmen und Grenzen
 
-- **Sicherheit:** Die Paar-ID im QR-Code ist ein 24-stelliger Zufallsschlüssel. Wer ihn nicht hat, kommt nicht an eure Daten, und niemand kann eine Liste aller Paare abrufen. Es gibt aber keine Passwörter. Den QR-Code also nicht öffentlich posten. Gespeichert werden Vornamen, Stimmen, Einkaufszettel, Trainings- und Essenspläne, Gewichte und Essensvorlieben (auch Unverträglichkeiten), eigene Rezepte und deren Fotos. Der Standort kommt nur dazu, wenn man ihn einschaltet, grob gerundet und ohne Verlauf.
+- **Sicherheit:** Die Paar-ID im QR-Code ist ein 24-stelliger Zufallsschlüssel. Wer ihn nicht hat, kommt nicht an eure Daten, und niemand kann eine Liste aller Paare abrufen. Es gibt aber keine Passwörter. Den QR-Code also nicht öffentlich posten. Gespeichert werden Vornamen, Stimmen, Einkaufszettel, Trainings- und Essenspläne, Gewichte und Essensvorlieben (auch Unverträglichkeiten), eigene Rezepte, Wunschlisten und die Fotos dazu. Der Standort kommt nur dazu, wenn man ihn einschaltet, grob gerundet und ohne Verlauf.
 - **Mitteilungen** gibt es bisher nur für Matches ohne Tag: um 18 Uhr, so viele Tage nach dem Match, wie unter „Mehr“ eingestellt (Standard 2, 0 = aus), je Match einmal. Auf dem iPhone nur in der App vom Home-Bildschirm, ab iOS 16.4. Verschickt werden sie vom kostenlosen Cloudflare-Worker, der auch Alexa bedient (`cloudflare/worker.js`, Einrichtung steht oben in der Datei). Nach einem neuen Koppeln dort `PAAR_ID` erneuern und die Mitteilungen wieder einschalten.
 - **Vorschläge** kommen aus einer festen Liste (73 Ideen: 60 allgemeine, 13 aus eurer Gegend; pro Tag 1 aus der Gegend + 2 allgemeine). Öffnungszeiten vorher kurz prüfen. KI-Vorschläge aus aktuellen Web-Trends sind der nächste Schritt.
 - Getestet mit zwei getrennten Chrome-Browsern an der echten Datenbank (Kopplung, Abstimmung, Match, Entfernung, Einkaufszettel, Trainingsplan, dritte Person wird abgelehnt). Auf echten iPhones noch nicht getestet.
@@ -100,6 +101,7 @@ suggestions.js        Vorschlagskatalog und Tagesauswahl
 push.js               Mitteilungen auf diesem Handy ein- und ausschalten
 week.js               Wochenplan aus den Matches, Ziehen auf die Tage
 shopping.js           Einkaufszettel nach Läden und Kategorien
+wishes.js             Wunschlisten: Reihenfolge und Weblinks
 own-recipes.js        Eigene Rezepte: Zutaten lesen, Fotos verkleinern
 links.js              Weblink zu jedem Vorschlag
 link.js               Persönliche Links und Manifest für den Home-Bildschirm
