@@ -159,6 +159,28 @@ button.copy, a.copy { display: block; width: fit-content; margin: 10px 0 4px; mi
 .empty { text-align: center; padding: 28px 0; }
 .empty .avatar { width: 56px; height: 56px; }
 
+/* Einkaufszettel nach Läden und Kategorien */
+.edit-shops { width: 44px; height: 44px; margin-bottom: 12px; background: var(--card); }
+.add-place { display: flex; gap: 8px; margin: -6px 0 14px; }
+.add-place select { flex: 1; min-width: 0; background-color: var(--card); padding-right: 32px; text-overflow: ellipsis; }
+h2.shop-name { font-size: 22px; font-weight: 700; margin: 22px 0 8px; overflow-wrap: anywhere; }
+h3.cat-name { font-size: 14px; font-weight: 600; color: var(--muted); margin: 14px 16px 6px; overflow-wrap: anywhere; }
+h2.shop-name + h3.cat-name { margin-top: 0; }
+.done-list { margin-top: 14px; }
+h2.shop-name + .done-list { margin-top: 0; }
+.list .text { min-width: 0; overflow-wrap: anywhere; }
+.list .place { background: transparent; color: var(--accent); width: 40px; height: 44px; margin: -10px -6px; padding: 0; display: grid; place-items: center; flex-shrink: 0; }
+.list .place svg { width: 20px; height: 20px; }
+.sheet h3 { font-size: 15px; font-weight: 600; margin: 18px 0 0; }
+.sheet .add-row { margin: 10px 0 0; }
+.sheet .add-row input { background: var(--fill); }
+.sheet { max-height: 90vh; overflow-y: auto; }
+.groups li { padding: 2px 8px 2px 16px; }
+.groups li + li::before { left: 16px; }
+.groups .group-name { flex: 1; min-width: 0; min-height: 44px; padding: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.groups .move { width: 44px; height: 44px; padding: 0; background: none; color: var(--accent); font-size: 20px; }
+.groups + .add-row { margin-top: 10px; }
+
 /* Tab-Leiste wie iOS */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
