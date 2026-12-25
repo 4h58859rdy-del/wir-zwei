@@ -14,6 +14,7 @@ import { ING, STYLES, allRecipes, setOwnRecipes, matchesSearch, QUIZ_SECTIONS, D
 import { toRecipes, shrinkPhoto, MAX_PHOTOS } from "./own-recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
+import { wishList, cleanLink, linkHost } from "./wishes.js";
 import { exerciseImage } from "./exercise-images.js";
 import { GOALS, AREAS, LEVELS, TIMES, COUNTS, SPARE, DEFAULT_ANSWERS, buildPlan } from "./trainingquiz.js";
 
@@ -99,7 +100,9 @@ let bookQuery = "";            // Suche in den gespeicherten Rezepten
 let openBookRecipe = null;     // im Rezeptbuch aufgeklapptes Rezept
 let openRecipes = new Set();
 let ownEntries = {};           // eigene Rezepte, wie eingetippt, siehe store.saveOwnRecipe
-let editing = null;            // offenes Rezeptformular: { id, photos: [fotoId], from }
+let editing = null;            // offenes Formular (Rezept oder Wunsch): { id, photos: [fotoId], from }
+let wishes = {};               // Wunschlisten je Person, siehe wishes.js
+let wishTab = "mine";          // Wunschliste: "mine" oder "theirs"
 let shopOnly = null;           // Zutaten nur für dieses Rezept einkaufen, sonst für die ganze Woche
 let have = {};                 // Einkaufsliste aus dem Plan: { key: true } = haben wir schon              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
@@ -148,6 +151,12 @@ function render() {
     return;
   }
   if (view === "week") return renderWeek();
+  if (view === "wishes") return renderWishes();
+  if (view === "wish-edit") {
+    // Formular nicht neu zeichnen, während getippt wird.
+    if (!document.getElementById("wishForm")) renderWishForm();
+    return;
+  }
   if (view === "shop") return renderShopping();
   if (view === "shop-edit") return renderShopEdit();
   if (view === "training") return renderTraining();
@@ -197,7 +206,7 @@ function tabBar() {
   const open = items.filter(i => !i.done).length;
   return `
     <nav class="tabbar">
-      <button data-view="today" class="${["today", "week"].includes(view) ? "on" : ""}">${ICONS.today}<span>Heute</span></button>
+      <button data-view="today" class="${["today", "week", "wishes", "wish-edit"].includes(view) ? "on" : ""}">${ICONS.today}<span>Heute</span></button>
       <button data-view="food" class="${["food", "quiz", "food-shop", "cookbook", "recipe-edit"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
       <button data-view="shop" class="${["shop", "shop-edit"].includes(view) ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
       <button data-view="training" class="${["training", "plan-edit", "plan-quiz", "plan-result"].includes(view) ? "on" : ""}">${ICONS.training}<span>Training</span></button>
@@ -460,10 +469,10 @@ function openTodayView(to) {
   window.scrollTo(0, 0);
 }
 
-/** Umschalter zwischen den Vorschlägen von heute und dem Wochenplan. */
+/** Umschalter zwischen den Vorschlägen von heute, dem Wochenplan und der Wunschliste. */
 function todaySwitch() {
   const tab = (to, label) => `<button data-today="${to}" class="${view === to ? "on" : ""}" aria-pressed="${view === to}">${label}</button>`;
-  return `<div class="segmented" role="group">${tab("today", "Vorschläge")}${tab("week", "Wochenplan")}</div>`;
+  return `<div class="segmented three" role="group">${tab("today", "Vorschläge")}${tab("week", "Wochenplan")}${tab("wishes", "Wunschliste")}</div>`;
 }
 const bindTodaySwitch = () => $app.querySelectorAll("[data-today]").forEach(b => b.onclick = () => openTodayView(b.dataset.today));
 
@@ -847,6 +856,131 @@ function fail(err) {
   console.error(err);
   errorText = "Änderung konnte nicht gespeichert werden. Bist du online?";
   render();
+}
+
+// ------------------------------------------------------------------ Wunschliste
+
+/** Jede Person bearbeitet nur die eigene Liste, die andere ist zum Ansehen. */
+function renderWishes() {
+  const p = partner();
+  const mine = wishTab === "mine";
+  const list = wishList(wishes, mine ? me.memberId : p.id);
+  const tab = (to, name, id, label) => `<button class="chip ${wishTab === to ? "on" : ""}" data-wishes="${to}" aria-pressed="${wishTab === to}">
+    ${avatar(name, "xs")} ${label} (${wishList(wishes, id).length})</button>`;
+  const card = (w) => {
+    const [first, ...more] = w.photos ?? [];
+    const host = linkHost(w.link);
+    return `
+      <article class="card wish" data-wish="${esc(w.id)}">
+        ${first ? `<button class="wish-photo" data-zoom="${esc(first)}" aria-label="Foto von ${esc(w.title)} groß ansehen">${ownPhoto(first)}</button>` : ""}
+        ${more.length ? `<div class="own-photos">${more.map((id, n) => `
+          <button data-zoom="${esc(id)}" aria-label="Foto ${n + 2} groß ansehen">${ownPhoto(id)}</button>`).join("")}</div>` : ""}
+        <h2>${esc(w.title)}</h2>
+        ${w.note ? `<p class="wish-note">${esc(w.note)}</p>` : ""}
+        ${host || mine ? `<div class="wish-foot">
+          ${host ? `<a class="idea-link" href="${esc(w.link)}" target="_blank" rel="noopener noreferrer">${ICONS.link}<span>${esc(host)}</span></a>` : ""}
+          ${mine ? `<button class="edit-wish" data-edit-wish="${esc(w.id)}" aria-label="${esc(w.title)} bearbeiten">Bearbeiten</button>` : ""}
+        </div>` : ""}
+      </article>`;
+  };
+
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Wunschliste</h1>
+      ${mine ? `<button class="plus" id="addWish" aria-label="Wunsch hinzufügen">${ICONS.plus}</button>` : ""}</header>
+    ${todaySwitch()}
+    <div class="chips wish-tabs" role="group" aria-label="Wessen Wünsche">
+      ${tab("mine", me.name, me.memberId, "Meine")}${tab("theirs", p.name, p.id, esc(p.name))}
+    </div>
+    ${list.map(card).join("") || `
+      <div class="card empty">${avatar(mine ? me.name : p.name)}
+        <p><strong>${mine ? "Noch keine Wünsche" : `${esc(p.name)} hat noch keine Wünsche eingetragen`}</strong></p>
+        <p class="muted small">${mine ? `Was du hier einträgst, sieht auch ${esc(p.name)}.` : "Neue Wünsche erscheinen hier von selbst."}</p>
+        ${mine ? `<button class="soft" id="firstWish">Wunsch hinzufügen</button>` : ""}
+      </div>`}
+    ${tabBar()}`;
+
+  for (const id of ["addWish", "firstWish"]) document.getElementById(id)?.addEventListener("click", () => openWishForm());
+  $app.querySelectorAll("[data-wishes]").forEach(b => b.onclick = () => { wishTab = b.dataset.wishes; render(); window.scrollTo(0, 0); });
+  $app.querySelectorAll("[data-edit-wish]").forEach(b => b.onclick = () => openWishForm(b.dataset.editWish));
+  $app.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => showPhoto(b.dataset.zoom));
+  bindTodaySwitch();
+  bindTabBar();
+}
+
+function openWishForm(id = null) {
+  editing = { id, photos: [...(wishes[me.memberId]?.[id]?.photos ?? [])], from: "wishes" };
+  view = "wish-edit";
+  render();
+  window.scrollTo(0, 0);
+}
+
+function closeWishForm() {
+  view = "wishes";
+  wishTab = "mine";
+  render();
+  window.scrollTo(0, 0);
+}
+
+function renderWishForm() {
+  const { id } = editing;
+  const w = wishes[me.memberId]?.[id] ?? {};
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>${id ? "Wunsch bearbeiten" : "Neuer Wunsch"}</h1></header>
+    <form id="wishForm" novalidate>
+      <div class="card fields">
+        <label for="wTitle">Was wünschst du dir?</label>
+        <input type="text" id="wTitle" maxlength="80" autocomplete="off" placeholder="z. B. Kopfhörer" value="${esc(w.title)}">
+        <p class="error" id="titleError" role="alert" hidden>Gib deinem Wunsch noch einen Namen.</p>
+        <label for="wNote">Notiz <span class="muted">(freiwillig)</span></label>
+        <textarea id="wNote" rows="2" maxlength="500" placeholder="Größe, Farbe, Preis …">${esc(w.note)}</textarea>
+        <label for="wLink">Link <span class="muted">(freiwillig)</span></label>
+        <input type="text" id="wLink" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" maxlength="2000" placeholder="Adresse aus dem Shop einfügen" value="${esc(w.link)}">
+        <p class="error" id="linkError" role="alert" hidden>Das sieht nicht nach einer Webadresse aus. Kopiere sie am besten direkt aus dem Browser.</p>
+      </div>
+      <div class="card fields">
+        <strong>Fotos <span class="muted optional">(freiwillig)</span></strong>
+        <p class="muted small">Bis zu ${MAX_PHOTOS}, das erste wird groß gezeigt.</p>
+        <div class="own-photos" id="rPhotos"></div>
+        <p class="error" id="photoError" role="alert" hidden></p>
+      </div>
+      <button class="primary wide">Speichern</button>
+      <button type="button" class="ghost" id="cancelWish">Abbrechen</button>
+      ${id ? `<button type="button" class="danger" id="deleteWish">Wunsch löschen</button>` : ""}
+    </form>
+    ${tabBar()}`;
+
+  drawFormPhotos();
+  const field = (name) => document.getElementById(name);
+  field("cancelWish").onclick = closeWishForm;
+  field("wTitle").oninput = () => { field("titleError").hidden = true; };
+  field("wLink").oninput = () => { field("linkError").hidden = true; };
+  field("deleteWish")?.addEventListener("click", () => {
+    if (!confirm(`„${w.title}“ löschen?`)) return;
+    dropPhotos(w.photos ?? []);
+    saveWish(id, null);
+  });
+  field("wishForm").onsubmit = (e) => {
+    e.preventDefault();
+    if (editing.busy) return;
+    const title = field("wTitle").value.trim();
+    const link = cleanLink(field("wLink").value);
+    field("titleError").hidden = !!title;
+    field("linkError").hidden = link !== null;
+    if (!title || link === null) return field(title ? "wLink" : "wTitle").focus();
+    storePhotos(editing.photos, w.photos);
+    saveWish(id ?? randomId(12), { title, link, note: field("wNote").value.trim(), photos: editing.photos, at: w.at ?? Date.now() });
+  };
+  bindTabBar();
+}
+
+/** entry = null löscht den Wunsch. */
+function saveWish(id, entry) {
+  errorText = "";
+  wishes = { ...wishes, [me.memberId]: { ...wishes[me.memberId], [id]: entry } };
+  store.saveWish(me.coupleId, me.memberId, id, entry).catch(fail);
+  closeWishForm();
 }
 
 /** Entfernungs-Widget auf „Heute“. Je näher ihr euch seid, desto näher rücken die Figuren zusammen. */
@@ -1322,7 +1456,7 @@ function drawFormPhotos() {
       <button type="button" data-drop="${esc(id)}" aria-label="Foto ${n + 1} entfernen">✕</button></div>`).join("")}
     ${form.photos.length < MAX_PHOTOS ? `<label class="photo-add ${form.busy ? "busy" : ""}">${form.busy ? "…" : ICONS.plus}<span>${form.busy ? "Lädt" : "Foto"}</span>
       <input type="file" id="rFile" accept="image/*" multiple aria-label="Foto hinzufügen" ${form.busy ? "disabled" : ""}></label>` : ""}`;
-  document.getElementById("saveRecipe").disabled = !!form.busy;
+  box.closest("form").querySelector("button.primary").disabled = !!form.busy;
   box.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => {
     form.photos = form.photos.filter(id => id !== b.dataset.drop);
     drawFormPhotos();
@@ -1357,11 +1491,7 @@ function saveRecipe(input, day, shop) {
   const id = editing.id ?? `own-${randomId(12)}`;
   const old = ownEntries[id];
   const entry = { ...input, photos, by: old?.by ?? me.name, at: old?.at ?? Date.now(), gone: false };
-  for (const p of photos) if (!old?.photos?.includes(p)) {
-    store.savePhoto(me.coupleId, p, photoData.get(p)).catch(fail);
-    keepPhoto(p, photoData.get(p));
-  }
-  dropPhotos((old?.photos ?? []).filter(p => !photos.includes(p)));
+  storePhotos(photos, old?.photos);
   errorText = "";
   showOwn({ ...ownEntries, [id]: entry });
   store.saveOwnRecipe(me.coupleId, id, entry).catch(fail);
@@ -1378,6 +1508,15 @@ function saveRecipe(input, day, shop) {
   render();
   window.scrollTo(0, 0);
   $app.querySelector(`[data-recipe="${id}"]`)?.scrollIntoView({ block: "start" });
+}
+
+/** Neue Fotos hochladen, entfernte leeren. */
+function storePhotos(photos, before = []) {
+  for (const p of photos) if (!before.includes(p)) {
+    store.savePhoto(me.coupleId, p, photoData.get(p)).catch(fail);
+    keepPhoto(p, photoData.get(p));
+  }
+  dropPhotos(before.filter(p => !photos.includes(p)));
 }
 
 function dropPhotos(ids) {
@@ -2309,8 +2448,8 @@ async function refreshApp() {
 const UPDATE_DOT = `<b class="dot" role="img" aria-label="Neue Version verfügbar"></b>`;
 const UPDATE_TITLE = "Neue Version verfügbar";
 const UPDATE_CHECK_MS = 15 * 60 * 1000;
-// Hier geht beim Neuladen nichts verloren. Quiz, Planeditor, Rezeptformular und Siri-Anleitung fehlen absichtlich.
-const RELOAD_VIEWS = ["today", "week", "food", "cookbook", "shop", "shop-edit", "training", "settings"];
+// Hier geht beim Neuladen nichts verloren. Quiz, Planeditor, Rezept- und Wunschformular und Siri-Anleitung fehlen absichtlich.
+const RELOAD_VIEWS = ["today", "week", "wishes", "food", "cookbook", "shop", "shop-edit", "training", "settings"];
 let touchedAt = 0;
 
 async function latestVersion() {
@@ -2510,6 +2649,8 @@ function endCouple() {
   items = [];
   shopping = NO_SHOPPING;
   showOwn({});
+  wishes = {};
+  wishTab = "mine";
   photoData.clear();
   globalThis.caches?.delete(PHOTO_CACHE).catch(() => {});
   view = "today";
@@ -2567,6 +2708,7 @@ function start() {
   }));
   unsub.push(store.watchMealInfo(me.coupleId, (r) => { mealInfo = r; render(); }));
   unsub.push(store.watchOwnRecipes(me.coupleId, (r) => { showOwn(r); render(); }));
+  unsub.push(store.watchWishes(me.coupleId, (w) => { wishes = w; render(); }));
   unsub.push(store.watchWeights(me.coupleId, (w) => {
     weights = w;
     // Nicht neu zeichnen, während jemand gerade ein Gewicht eintippt.

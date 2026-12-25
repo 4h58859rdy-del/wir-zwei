@@ -190,6 +190,18 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
+  // Wunschlisten: mealinfo/wishes = { r: { [memberId]: { [wunschId]: { title, note, link, photos: [fotoId], at } } } }
+  // Liegt wie die Fotos unter mealinfo, damit die veröffentlichten Sicherheitsregeln reichen. null löscht.
+  async saveWish(coupleId, memberId, id, entry) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealinfo", "wishes"), { r: { [memberId]: { [id]: entry } } }, { merge: true });
+  }
+
+  watchWishes(coupleId, cb) {
+    return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId, "mealinfo", "wishes"),
+      (snap) => cb(snap.exists() ? snap.data().r ?? {} : {}),
+      (err) => console.error(err));
+  }
+
   // data = Data-URL. Ohne data wird das Foto geleert (Löschen erlauben die Regeln hier nicht).
   async savePhoto(coupleId, photoId, data) {
     await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealinfo", `photo-${photoId}`), { r: data ? { data } : {} });
@@ -264,7 +276,7 @@ class LocalStore {
 
   read() {
     const db = JSON.parse(localStorage.getItem(LKEY) || "{}");
-    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {}; db.weights ??= {}; db.foodprefs ??= {}; db.mealplans ??= {}; db.mealinfo ??= {}; db.ownrecipes ??= {}; db.photos ??= {};
+    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {}; db.weights ??= {}; db.foodprefs ??= {}; db.mealplans ??= {}; db.mealinfo ??= {}; db.ownrecipes ??= {}; db.photos ??= {}; db.wishes ??= {};
     return db;
   }
 
@@ -431,6 +443,16 @@ class LocalStore {
 
   watchOwnRecipes(coupleId, cb) {
     return this.listen(() => cb(this.read().ownrecipes[coupleId] ?? {}));
+  }
+
+  async saveWish(coupleId, memberId, id, entry) {
+    const db = this.read();
+    ((db.wishes[coupleId] ??= {})[memberId] ??= {})[id] = entry;
+    this.write(db);
+  }
+
+  watchWishes(coupleId, cb) {
+    return this.listen(() => cb(this.read().wishes[coupleId] ?? {}));
   }
 
   async savePhoto(coupleId, photoId, data) {

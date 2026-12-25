@@ -376,6 +376,7 @@ button.book-link { width: 100%; display: flex; align-items: center; gap: 12px; t
 .book-link .grow { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .book-link .chevron { color: #c7c7cc; font-size: 24px; line-height: 1; }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border-radius: 10px; background: var(--fill-2); margin-bottom: 12px; }
+.segmented.three { grid-template-columns: repeat(3, 1fr); }
 .segmented button { padding: 8px 6px; border-radius: 8px; background: transparent; font-size: 14px; }
 .segmented button.on { background: #fff; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
 .search { position: relative; margin-bottom: 12px; }
@@ -515,3 +516,20 @@ button.to-list, button.edit-own { width: 100%; margin-top: 8px; }
 /* Mitteilungen: Anzahl der Tage */
 .stepper { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .stepper button { width: 44px; height: 44px; padding: 0; font-size: 22px; }
+
+/* Wunschliste */
+.wish-tabs { margin: 0 0 12px; }
+.wish-tabs .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; background: var(--card); }
+.wish-tabs .chip.on { background: var(--accent-soft); }
+.wish { overflow: hidden; }
+.wish h2, .wish-note { overflow-wrap: anywhere; }
+.wish-note { white-space: pre-line; font-size: 15px; }
+.wish-photo { display: block; width: calc(100% + 32px); margin: -16px -16px 12px; padding: 0; border-radius: 0; background: var(--fill); }
+.wish-photo img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.wish .own-photos { margin-bottom: 12px; }
+.wish-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 -8px; }
+.wish-foot .idea-link { min-width: 0; }
+.wish-foot .idea-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edit-wish { margin-left: auto; flex-shrink: 0; min-height: 44px; padding: 0; background: none; color: var(--accent); font-size: 15px; }
+.card.empty button.soft { margin-top: 8px; }
+.optional { font-weight: 400; }
