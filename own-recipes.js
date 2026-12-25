@@ -24,7 +24,8 @@ for (const [key, v] of Object.entries(ING)) {
   }
 }
 
-function lookup(name) {
+/** Kennung einer bekannten Zutat zum Namen, sonst undefined. */
+export function knownIngredient(name) {
   const n = name.toLowerCase();
   // Ein- und Mehrzahl: „Zwiebeln“ und „Zwiebel“, „Avocados“ und „Avocado“.
   const forms = [n, `${n}n`, `${n}en`, n.replace(/n$/, ""), n.replace(/en$/, ""), n.replace(/s$/, "")];
@@ -55,7 +56,7 @@ export function parseIngredient(line) {
     if (unit === "kg") { unit = "g"; amount = Math.round(amount * 1000); }
     if (unit === "l") { unit = "ml"; amount = Math.round(amount * 1000); }
   }
-  const found = lookup(name);
+  const found = knownIngredient(name);
   // Nur bei gleicher Einheit lässt sich addieren: 250 g Tomaten sind nicht 250 Stück.
   const key = found && ING[found].unit === unit ? found : null;
   const pantry = ING[found]?.pantry || PANTRY.test(name) || undefined;

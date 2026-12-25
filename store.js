@@ -3,7 +3,7 @@
 //  - LocalStore: Testmodus im Browser, zwei Tabs synchronisieren sich gegenseitig
 //
 // Datenmodell:
-//  couples/{coupleId}                      { members: { memberId: name }, createdAt, shuffles, activities, push }
+//  couples/{coupleId}                      { members: { memberId: name }, createdAt, shuffles, activities, push, shopping }
 //  couples/{coupleId}/votes/{day_sid_mid}  { day, suggestionId, memberId, name, value (1|0) }
 //  couples/{coupleId}/items/{itemId}       { text, done, by, at }   (Einkaufszettel)
 //
@@ -11,6 +11,7 @@
 // Wer sie nicht kennt, kann die Daten nicht finden.
 
 import { firebaseConfig } from "./firebase-config.js";
+import { mergeShopping } from "./shopping.js";
 
 export function randomId(len = 24) {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
@@ -63,12 +64,12 @@ class FirebaseStore {
     });
   }
 
-  // cb bekommt { members, shuffles, activities, push } oder null (Paar gibt es nicht).
+  // cb bekommt { members, shuffles, activities, push, shopping } oder null (Paar gibt es nicht).
   // offline() kommt, wenn der Server nicht antwortet und nichts zwischengespeichert ist.
   watchCouple(coupleId, cb, offline = () => {}) {
     return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId), { includeMetadataChanges: true },
       (snap) => {
-        if (snap.exists()) cb({ members: snap.data().members || {}, shuffles: snap.data().shuffles || {}, activities: snap.data().activities || {}, push: snap.data().push || {} });
+        if (snap.exists()) cb({ members: snap.data().members || {}, shuffles: snap.data().shuffles || {}, activities: snap.data().activities || {}, push: snap.data().push || {}, shopping: snap.data().shopping || {} });
         else if (snap.metadata.fromCache) offline();
         else cb(null);
       },
@@ -89,6 +90,12 @@ class FirebaseStore {
   // Mitteilungen: push.{memberId} = { endpoint, p256dh, auth, days }, siehe push.js. null meldet ab.
   async setPush(coupleId, memberId, phone) {
     await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId), { [`push.${memberId}`]: phone });
+  }
+
+  // Läden, Kategorien und Zuordnungen, Aufbau siehe shopping.js. Nur die genannten Einträge ändern
+  // sich. Produktnamen können Punkte enthalten, deshalb setDoc mit merge statt Feldpfaden.
+  async saveShopping(coupleId, patch) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId), { shopping: patch }, { merge: true });
   }
 
   async setVote(coupleId, vote) {
@@ -296,7 +303,7 @@ class LocalStore {
   watchCouple(coupleId, cb) {
     return this.listen(() => {
       const c = this.read().couples[coupleId];
-      cb(c ? { members: c.members, shuffles: c.shuffles ?? {}, activities: c.activities ?? {}, push: c.push ?? {} } : null);
+      cb(c ? { members: c.members, shuffles: c.shuffles ?? {}, activities: c.activities ?? {}, push: c.push ?? {}, shopping: c.shopping ?? {} } : null);
     });
   }
 
@@ -321,6 +328,14 @@ class LocalStore {
     const c = db.couples[coupleId];
     if (!c) return;
     c.push = { ...(c.push ?? {}), [memberId]: phone };
+    this.write(db);
+  }
+
+  async saveShopping(coupleId, patch) {
+    const db = this.read();
+    const c = db.couples[coupleId];
+    if (!c) return;
+    c.shopping = mergeShopping(c.shopping, patch);
     this.write(db);
   }
 

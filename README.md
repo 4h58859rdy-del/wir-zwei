@@ -20,6 +20,7 @@ Eine Web-App, die ihr auf beiden iPhones wie eine normale App auf den Home-Bilds
 - **Eigene Rezepte:** Das Plus oben rechts bei *Essen* und im Rezeptbuch legt ein eigenes Rezept an: Name, Dauer, Zutaten, Schritte und bis zu 4 Fotos. Es landet im Rezeptbuch (Filter „Eigene“) und auf Wunsch gleich an einem Tag im Wochenplan und auf dem Einkaufszettel. Bearbeiten und löschen könnt ihr beide. Zutaten stehen eine pro Zeile („500 g Kartoffeln“); bekannte Zutaten in gleicher Einheit werden beim Einkauf mit den anderen Gerichten addiert (`own-recipes.js`). Von selbst schlägt die App eigene Rezepte nicht vor, und das Quiz prüft sie nicht. Fotos werden auf dem Handy verkleinert und ohne Aufnahmeort in eurer Datenbank gespeichert.
 - **Beispielfotos:** Zu jedem Gericht gibt es ein Foto von Wikimedia Commons in `photos/`, auf 16:9 zugeschnitten. Urheber, Lizenz und Quelle stehen in `photos.js` und in der App unter dem geöffneten Rezept. Bei einem neuen Foto den Nachweis immer mit eintragen. Gerichte ohne Foto zeigen ihr Emoji.
 - **Gemeinsamer Einkaufszettel:** hinzufügen, abhaken, löschen. Änderungen erscheinen sofort auf dem anderen Handy.
+- **Läden und Kategorien:** Beides legt ihr selbst an, über das Etikett oben rechts auf dem Einkaufszettel, samt Reihenfolge. Der Zettel gruppiert sich nach Laden und darin nach Kategorie. Das Etikett neben einer Sache ordnet sie ein, und die App merkt sich das je Produkt (ohne Menge). Deshalb landet auch richtig, was über Siri, Alexa oder aus Rezepten kommt. Noch nicht Eingeordnetes steht oben unter „Ohne Laden“ (`shopping.js`).
 - **Einkaufszettel mit Siri:** „Hey Siri, Einkaufszettel“, Siri fragt „Was fehlt?“, die Antwort landet auf dem Zettel. Dafür baut jede Person einmal einen Kurzbefehl auf dem eigenen iPhone, die bebilderte Anleitung führt Schritt für Schritt durch und steht im Tab *Mehr* (Texte und Bilder in `siri-guide.js`, Adresse und Inhalt in `siri.js`). Der Kurzbefehl enthält die Paar-ID, also nicht öffentlich teilen.
 - **Updates von selbst:** Beim Öffnen holt die App eine neue Version automatisch, auch wenn das iPhone sie nur aus dem Hintergrund zurückholt. Steckt man gerade in einer Eingabe, wird nichts unterbrochen, dann zeigt ein roter Punkt am Zahnrad das Update an. Erkannt wird es an der Nummer in `sw.js` (`CACHE`), sie muss bei jeder Veröffentlichung steigen.
 - **App aktualisieren:** Vom Home-Bildschirm aus gibt es kein Neuladen, dafür den Knopf „Jetzt aktualisieren“ im Tab *Mehr*. Er holt die neueste Version, Verbindung und Daten bleiben erhalten. Darunter steht, welche Version gerade läuft (die Nummer aus `sw.js`).
@@ -98,6 +99,7 @@ siri-guide.js         Bebilderte Anleitung für den Siri-Kurzbefehl
 suggestions.js        Vorschlagskatalog und Tagesauswahl
 push.js               Mitteilungen auf diesem Handy ein- und ausschalten
 week.js               Wochenplan aus den Matches, Ziehen auf die Tage
+shopping.js           Einkaufszettel nach Läden und Kategorien
 own-recipes.js        Eigene Rezepte: Zutaten lesen, Fotos verkleinern
 links.js              Weblink zu jedem Vorschlag
 link.js               Persönliche Links und Manifest für den Home-Bildschirm

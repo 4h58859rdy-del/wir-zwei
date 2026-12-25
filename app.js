@@ -2,6 +2,7 @@ import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { linkFor } from "./links.js";
 import { weekPlan, dayLabel, makeDraggable } from "./week.js";
+import { EMPTY as NO_SHOPPING, mergeShopping, productKey, groupList, placeOf, groupItems } from "./shopping.js";
 import { FIGURES, figureFor } from "./figures.js";
 import { personalUrl, restoreUrl, parseLink, setManifest } from "./link.js";
 import * as geo from "./location.js";
@@ -68,6 +69,7 @@ let members = null;           // { memberId: name } oder null
 let loadedCouple = null;      // Paar-ID, zu der die Datenbank schon geantwortet hat
 let votes = [];
 let items = [];
+let shopping = NO_SHOPPING;     // Läden, Kategorien und was wohin gehört, siehe shopping.js
 let pastVotes = [];             // alle Stimmen vor heute
 let activities = {};           // Wochenplan je Idee, siehe week.js
 let push = {};                 // angemeldete Handys, siehe push.js
@@ -147,6 +149,7 @@ function render() {
   }
   if (view === "week") return renderWeek();
   if (view === "shop") return renderShopping();
+  if (view === "shop-edit") return renderShopEdit();
   if (view === "training") return renderTraining();
   if (view === "food") return renderFood();
   if (view === "food-shop") return renderFoodShop();
@@ -184,6 +187,7 @@ const ICONS = {
   shuffle: svg('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21M3 17h3.5c1.6 0 2.8-1.3 3.9-3M14 10c1-1.7 2.2-3 3.5-3H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>'),
   link: svg('<path d="M9 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V15M13.5 4H20v6.5M20 4l-9 9"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  tag: svg('<path d="M3.5 4.5v7l8.6 8.6a1.6 1.6 0 0 0 2.3 0l5.7-5.7a1.6 1.6 0 0 0 0-2.3L11.5 3.5h-7a1 1 0 0 0-1 1z"/><circle cx="8" cy="8" r="1.3"/>'),
   search: svg('<circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.6 15.6 4.6 4.6"/>'),
   grip: svg('<path d="M5 9h14M5 15h14"/>'),
   more: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/>'),
@@ -195,7 +199,7 @@ function tabBar() {
     <nav class="tabbar">
       <button data-view="today" class="${["today", "week"].includes(view) ? "on" : ""}">${ICONS.today}<span>Heute</span></button>
       <button data-view="food" class="${["food", "quiz", "food-shop", "cookbook", "recipe-edit"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
-      <button data-view="shop" class="${view === "shop" ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
+      <button data-view="shop" class="${["shop", "shop-edit"].includes(view) ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
       <button data-view="training" class="${["training", "plan-edit", "plan-quiz", "plan-result"].includes(view) ? "on" : ""}">${ICONS.training}<span>Training</span></button>
       <button data-view="settings" class="${["settings", "siri"].includes(view) ? "on" : ""}">${ICONS.more}${updateReady ? UPDATE_DOT : ""}<span>Mehr</span></button>
     </nav>`;
@@ -564,68 +568,279 @@ function showDayPicker(a, days) {
   sheet.showModal();
 }
 
+/** Speichert Läden, Kategorien oder Zuordnungen, auf diesem Handy sofort sichtbar. */
+function saveShopping(patch) {
+  shopping = mergeShopping(shopping, patch);
+  store.saveShopping(me.coupleId, patch).catch(fail);
+}
+
+const SHOP_KINDS = [
+  { kind: "shops", field: "shop", title: "Läden", none: "Ohne Laden", placeholder: "Neuer Laden, z. B. Rewe" },
+  { kind: "cats", field: "cat", title: "Kategorien", none: "Ohne Kategorie", placeholder: "Neue Kategorie, z. B. Obst" },
+];
+
+/** Legt einen Laden oder eine Kategorie an und gibt die Kennung zurück. Gibt es den Namen schon, dessen Kennung. */
+function addGroup(kind, name) {
+  const list = groupList(shopping[kind]);
+  const same = list.find(g => g.name.toLowerCase() === name.toLowerCase());
+  if (same) return same.id;
+  const id = randomId(8);
+  saveShopping({ [kind]: { [id]: { name, pos: (list.at(-1)?.pos ?? 0) + 1 } } });
+  return id;
+}
+
 function renderShopping() {
   // Eingabe und Fokus über das Neuzeichnen retten (Partner ändert gleichzeitig etwas).
   const old = document.getElementById("newItem");
   const draft = old?.value ?? "";
   const hadFocus = old && document.activeElement === old;
+  const kinds = SHOP_KINDS.map(k => ({ ...k, list: groupList(shopping[k.kind]) }));
+  const used = kinds.filter(k => k.list.length);
+  // Selbst gewählter Laden und selbst gewählte Kategorie für den nächsten Eintrag, sonst gilt das Gemerkte.
+  const picked = Object.fromEntries(kinds.map(k => [k.field, document.getElementById(`new-${k.field}`)])
+    .filter(([, el]) => el?.dataset.touched).map(([f, el]) => [f, el.value]));
 
-  const sorted = [...items].sort((a, b) => (a.done - b.done) || (a.at - b.at));
-  const doneCount = items.filter(i => i.done).length;
-  $app.innerHTML = `
-    ${banner()}
-    <header class="top"><h1>Einkaufszettel</h1></header>
-    <form id="addForm" class="add-row">
-      <input id="newItem" placeholder="Was fehlt? z. B. Milch" maxlength="80" autocomplete="off" enterkeyhint="done">
-      <button class="primary" aria-label="Hinzufügen">+</button>
-    </form>
-    ${sorted.length === 0 ? `<div class="empty">${duo(me.name, partner()?.name)}<p class="muted">Der Zettel ist leer. Alles da!</p></div>` : ""}
-    <ul class="list">
-      ${sorted.map(i => `
+  const byTime = [...items].sort((a, b) => a.at - b.at);
+  const groups = groupItems(byTime.filter(i => !i.done), shopping);
+  const done = byTime.filter(i => i.done);
+  const row = (i) => `
         <li class="${i.done ? "done" : ""}">
           <label>
             <input type="checkbox" data-id="${esc(i.id)}" ${i.done ? "checked" : ""}>
             <span class="text">${esc(i.text)}</span>
           </label>
           <span class="by" title="${esc(i.by)}">${avatar(i.by, "xs")}</span>
+          ${i.done ? "" : `<button class="place" data-id="${esc(i.id)}" aria-label="${esc(i.text)} einordnen">${ICONS.tag}</button>`}
           <button class="del" data-id="${esc(i.id)}" aria-label="Löschen">✕</button>
-        </li>`).join("")}
-    </ul>
-    ${doneCount ? `<button id="clearDone" class="ghost">Erledigte entfernen (${doneCount})</button>` : ""}
+        </li>`;
+  const shopBlock = (s) => `
+    ${kinds[0].list.length ? `<h2 class="shop-name">${esc(s.name || "Ohne Laden")}</h2>` : ""}
+    ${s.cats.map(c => `
+      ${c.name || s.cats.length > 1 ? `<h3 class="cat-name">${esc(c.name || "Ohne Kategorie")}</h3>` : ""}
+      <ul class="list">${c.items.map(row).join("")}</ul>`).join("")}`;
+
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Einkaufszettel</h1>
+      <button class="icon-btn edit-shops" data-edit-shops aria-label="Läden und Kategorien bearbeiten">${ICONS.tag}</button></header>
+    <form id="addForm">
+      <div class="add-row">
+        <input id="newItem" placeholder="Was fehlt? z. B. Milch" maxlength="80" autocomplete="off" enterkeyhint="done">
+        <button class="primary" aria-label="Hinzufügen">+</button>
+      </div>
+      ${used.length ? `<div class="add-place">
+        ${used.map(k => `<select id="new-${k.field}" class="workout-select" aria-label="${k.title}">
+          <option value="">${k.none}</option>
+          ${k.list.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("")}
+        </select>`).join("")}</div>` : ""}
+    </form>
+    ${used.length ? "" : `<section class="card">
+      <strong>Nach Läden sortieren</strong>
+      <p class="muted small">Legt eure Läden und eigene Kategorien an, dann gruppiert sich der Zettel danach. Was wohin gehört, merkt sich die App.</p>
+      <button class="soft" data-edit-shops>Läden und Kategorien anlegen</button>
+    </section>`}
+    ${items.length === 0 ? `<div class="empty">${duo(me.name, partner()?.name)}<p class="muted">Der Zettel ist leer. Alles da!</p></div>` : ""}
+    ${groups.map(shopBlock).join("")}
+    ${done.length ? `
+      ${used.length && groups.length ? `<h2 class="shop-name">Erledigt</h2>` : ""}
+      <ul class="list ${groups.length ? "done-list" : ""}">${done.map(row).join("")}</ul>
+      <button id="clearDone" class="ghost">Erledigte entfernen (${done.length})</button>` : ""}
     ${tabBar()}`;
 
   const input = document.getElementById("newItem");
   input.value = draft;
   if (hadFocus) input.focus();
 
+  // Beim Tippen zeigt die Auswahl, was für das Produkt gemerkt ist.
+  const selects = used.map(k => ({ field: k.field, el: document.getElementById(`new-${k.field}`) }));
+  const showPlace = () => {
+    const known = placeOf(shopping, input.value);
+    for (const { field, el } of selects) if (!el.dataset.touched) el.value = known[field];
+  };
+  for (const { field, el } of selects) {
+    if (field in picked) {
+      el.value = picked[field];
+      if (el.value === picked[field]) el.dataset.touched = "1";   // sonst wurde es inzwischen gelöscht
+    }
+    el.onchange = () => { el.dataset.touched = "1"; };
+  }
+  showPlace();
+  input.oninput = showPlace;
+
   document.getElementById("addForm").onsubmit = (e) => {
     e.preventDefault();
     const text = input.value.trim();
     if (!text) return;
-    input.value = "";
+    const place = selects.some(({ el }) => el.dataset.touched)
+      && Object.fromEntries(selects.map(({ field, el }) => [field, el.value]));
+    input.value = "";   // vor dem Speichern leeren, denn das kann schon neu zeichnen
+    selects.forEach(({ el }) => delete el.dataset.touched);
     const item = { id: randomId(12), text, done: false, by: me.name, at: Date.now() };
     items = [...items, item];
+    if (place) setPlace(text, place);
     renderShopping();
     document.getElementById("newItem").focus();
     store.addItem(me.coupleId, item).catch(fail);
   };
+  $app.querySelectorAll("[data-edit-shops]").forEach(b => b.onclick = () => { view = "shop-edit"; render(); window.scrollTo(0, 0); });
   $app.querySelectorAll(".list input[type=checkbox]").forEach(cb => cb.onchange = () => {
     items = items.map(i => i.id === cb.dataset.id ? { ...i, done: cb.checked } : i);
     renderShopping();
     store.setItemDone(me.coupleId, cb.dataset.id, cb.checked).catch(fail);
   });
+  $app.querySelectorAll(".list .place").forEach(b => b.onclick = () => showPlaceSheet(items.find(i => i.id === b.dataset.id)));
   $app.querySelectorAll(".list .del").forEach(b => b.onclick = () => {
     items = items.filter(i => i.id !== b.dataset.id);
     renderShopping();
     store.deleteItem(me.coupleId, b.dataset.id).catch(fail);
   });
   document.getElementById("clearDone")?.addEventListener("click", () => {
-    const done = items.filter(i => i.done);
+    const gone = items.filter(i => i.done);
     items = items.filter(i => !i.done);
     renderShopping();
-    done.forEach(i => store.deleteItem(me.coupleId, i.id).catch(fail));
+    gone.forEach(i => store.deleteItem(me.coupleId, i.id).catch(fail));
   });
   bindTabBar();
+}
+
+function setPlace(text, change) {
+  saveShopping({ places: { [productKey(text)]: { ...placeOf(shopping, text), ...change } } });
+}
+
+// Blatt zum Einordnen. Liegt außerhalb von $app, damit ein Update vom anderen Handy es nicht schließt.
+function showPlaceSheet(item) {
+  document.getElementById("placeSheet")?.remove();
+  const sheet = document.createElement("dialog");
+  sheet.id = "placeSheet";
+  sheet.className = "sheet";
+  const draw = () => {
+    const place = placeOf(shopping, item.text);
+    sheet.innerHTML = `
+      <h2 tabindex="-1" autofocus>${esc(item.text)}</h2>
+      ${SHOP_KINDS.map(k => `
+        <h3>${k.title}</h3>
+        <div class="chips">
+          ${[{ id: "", name: k.none }, ...groupList(shopping[k.kind])].map(g => `
+            <button class="chip ${place[k.field] === g.id ? "on" : ""}" data-field="${k.field}" data-pick="${esc(g.id)}"
+              aria-pressed="${place[k.field] === g.id}">${esc(g.name)}</button>`).join("")}
+        </div>
+        <form class="add-row" data-kind="${k.kind}" data-field="${k.field}">
+          <input placeholder="${esc(k.placeholder)}" aria-label="${esc(k.placeholder)}" maxlength="40" autocomplete="off" enterkeyhint="done">
+          <button class="soft" aria-label="Anlegen">+</button>
+        </form>`).join("")}
+      <p class="muted small">Die App merkt sich das für das nächste Mal, auch bei Siri, Alexa und Rezepten.</p>
+      <button class="primary wide" id="closePlace">Fertig</button>`;
+    const choose = (change) => { setPlace(item.text, change); draw(); render(); };
+    sheet.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => choose({ [b.dataset.field]: b.dataset.pick }));
+    // Auch ein getippter Name, der noch nicht mit + bestätigt ist, soll nicht verloren gehen.
+    const adopt = (form) => {
+      const name = form.querySelector("input").value.trim();
+      if (name) choose({ [form.dataset.field]: addGroup(form.dataset.kind, name) });
+      return !!name;
+    };
+    sheet.querySelectorAll("form").forEach(f => f.onsubmit = (e) => { e.preventDefault(); adopt(f); });
+    sheet.querySelector("#closePlace").onclick = () => {
+      const open = [...sheet.querySelectorAll("form")];
+      open.forEach(adopt);
+      sheet.close();
+    };
+  };
+  draw();
+  document.body.append(sheet);
+  sheet.onclose = () => sheet.remove();
+  sheet.onclick = (e) => { if (e.target === sheet) sheet.close(); };
+  sheet.showModal();
+}
+
+/** Läden und Kategorien anlegen, umbenennen, ordnen und löschen. */
+function renderShopEdit() {
+  const old = Object.fromEntries(SHOP_KINDS.map(k => [k.kind, document.getElementById(`add-${k.kind}`)]));
+  const drafts = Object.fromEntries(Object.entries(old).map(([k, el]) => [k, el?.value ?? ""]));
+  const focused = SHOP_KINDS.find(k => old[k.kind] && old[k.kind] === document.activeElement)?.kind;
+  const section = (k) => {
+    const list = groupList(shopping[k.kind]);
+    return `
+      <h2 class="section">${k.title}</h2>
+      ${list.length ? `<ul class="list groups">
+        ${list.map((g, n) => `
+          <li>
+            <button class="group-name" data-kind="${k.kind}" data-id="${esc(g.id)}">${esc(g.name)}</button>
+            <button class="move" data-kind="${k.kind}" data-n="${n}" data-by="-1" ${n ? "" : "disabled"} aria-label="${esc(g.name)} nach oben">↑</button>
+            <button class="move" data-kind="${k.kind}" data-n="${n}" data-by="1" ${n < list.length - 1 ? "" : "disabled"} aria-label="${esc(g.name)} nach unten">↓</button>
+          </li>`).join("")}
+      </ul>` : ""}
+      <form class="add-row" data-kind="${k.kind}">
+        <input id="add-${k.kind}" placeholder="${esc(k.placeholder)}" aria-label="${esc(k.placeholder)}" maxlength="40" autocomplete="off" enterkeyhint="done">
+        <button class="primary" aria-label="Anlegen">+</button>
+      </form>`;
+  };
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>Läden und Kategorien</h1></header>
+    <p class="muted small">In dieser Reihenfolge steht alles auf dem Zettel. Tippt auf einen Namen, um ihn zu ändern oder zu löschen.</p>
+    ${SHOP_KINDS.map(section).join("")}
+    <button class="wide soft" id="backShop">Zum Einkaufszettel</button>
+    ${tabBar()}`;
+  for (const { kind } of SHOP_KINDS) document.getElementById(`add-${kind}`).value = drafts[kind];
+  if (focused) document.getElementById(`add-${focused}`).focus();
+
+  $app.querySelectorAll("form[data-kind]").forEach(f => f.onsubmit = (e) => {
+    e.preventDefault();
+    const input = f.querySelector("input");
+    const name = input.value.trim();
+    if (!name) return;
+    input.value = "";
+    addGroup(f.dataset.kind, name);
+    render();
+    document.getElementById(`add-${f.dataset.kind}`)?.focus();
+  });
+  $app.querySelectorAll(".move").forEach(b => b.onclick = () => {
+    const { kind } = b.dataset;
+    const list = groupList(shopping[kind]);
+    const n = Number(b.dataset.n);
+    const [moved] = list.splice(n, 1);
+    list.splice(n + Number(b.dataset.by), 0, moved);
+    saveShopping({ [kind]: Object.fromEntries(list.map((g, pos) => [g.id, { pos: pos + 1 }])) });
+    render();
+  });
+  $app.querySelectorAll(".group-name").forEach(b => b.onclick = () => showGroupSheet(b.dataset.kind, b.dataset.id));
+  document.getElementById("backShop").onclick = () => { view = "shop"; render(); window.scrollTo(0, 0); };
+  bindTabBar();
+}
+
+function showGroupSheet(kind, id) {
+  const { name } = shopping[kind][id];
+  document.getElementById("groupSheet")?.remove();
+  const sheet = document.createElement("dialog");
+  sheet.id = "groupSheet";
+  sheet.className = "sheet";
+  sheet.innerHTML = `
+    <h2 tabindex="-1" autofocus>${kind === "shops" ? "Laden" : "Kategorie"} ändern</h2>
+    <form>
+      <input value="${esc(name)}" aria-label="Name" maxlength="40" autocomplete="off" enterkeyhint="done" required>
+      <button class="primary wide">Speichern</button>
+    </form>
+    <button class="ghost" id="dropGroup">Löschen</button>
+    <button class="ghost" id="closeGroup">Abbrechen</button>`;
+  document.body.append(sheet);
+  const save = (entry) => {
+    sheet.close();
+    // Inzwischen auf dem anderen Handy gelöscht? Dann nicht halb wiederbeleben.
+    if (shopping[kind][id]) saveShopping({ [kind]: { [id]: entry } });
+    render();
+  };
+  sheet.querySelector("form").onsubmit = (e) => {
+    e.preventDefault();
+    const next = sheet.querySelector("input").value.trim();
+    if (next) save({ name: next });
+  };
+  sheet.querySelector("#dropGroup").onclick = () => {
+    if (confirm(`„${name}“ löschen? Eure Sachen bleiben auf dem Zettel.`)) save(null);
+  };
+  sheet.querySelector("#closeGroup").onclick = () => sheet.close();
+  sheet.onclose = () => sheet.remove();
+  sheet.onclick = (e) => { if (e.target === sheet) sheet.close(); };
+  sheet.showModal();
 }
 
 function fail(err) {
@@ -2095,7 +2310,7 @@ const UPDATE_DOT = `<b class="dot" role="img" aria-label="Neue Version verfügba
 const UPDATE_TITLE = "Neue Version verfügbar";
 const UPDATE_CHECK_MS = 15 * 60 * 1000;
 // Hier geht beim Neuladen nichts verloren. Quiz, Planeditor, Rezeptformular und Siri-Anleitung fehlen absichtlich.
-const RELOAD_VIEWS = ["today", "week", "food", "cookbook", "shop", "training", "settings"];
+const RELOAD_VIEWS = ["today", "week", "food", "cookbook", "shop", "shop-edit", "training", "settings"];
 let touchedAt = 0;
 
 async function latestVersion() {
@@ -2293,6 +2508,7 @@ function endCouple() {
   push = {};
   pushNote = "";
   items = [];
+  shopping = NO_SHOPPING;
   showOwn({});
   photoData.clear();
   globalThis.caches?.delete(PHOTO_CACHE).catch(() => {});
@@ -2324,6 +2540,7 @@ function start() {
     shuffles = c.shuffles ?? {};
     activities = c.activities ?? {};
     push = c.push ?? {};
+    shopping = { ...NO_SHOPPING, ...c.shopping };
     render();
   }, () => {
     errorText = OFFLINE;
