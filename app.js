@@ -1617,6 +1617,7 @@ function renderSettings() {
         <p class="muted small">Lädt die App neu und holt die neueste Version. Eure Verbindung und alle Daten bleiben erhalten.</p>
         <button id="refreshApp" class="soft">Jetzt aktualisieren</button>
         <p id="refreshNote" class="muted small" role="status">${justRefreshed ? `✓ Aktualisiert um ${loadedAt} Uhr` : ""}</p>
+        <p id="version" class="muted small"></p>
       </div>
       ${locationCard()}
       <div class="card">
@@ -1641,6 +1642,7 @@ function renderSettings() {
   bindTabBar();
   document.getElementById("locToggle").onchange = (e) => setSharing(e.target.checked);
   document.getElementById("refreshApp").onclick = refreshApp;
+  showVersion();
   document.getElementById("openSiri").onclick = () => openSiriStep(loadSiriStep() ?? 0);
   document.getElementById("copyMine").onclick = (e) => copyLink(e.target, restoreUrl(me));
   document.getElementById("copyTheirs").onclick = (e) =>
@@ -1725,12 +1727,22 @@ function canReload() {
   return me.coupleId && loadedCouple === me.coupleId && partner() && RELOAD_VIEWS.includes(view) && !typing && !dragging && !store.pending;
 }
 
+/** Die Version, mit der diese Seite geladen wurde. Null, wenn sie (auch teilweise) offline startete. */
+async function runningVersion() {
+  const atStart = await loadedVersion;
+  return globalThis.loadedFromCache ? null : atStart;
+}
+
+async function showVersion() {
+  const number = /\d+$/.exec(await runningVersion() ?? "")?.[0];
+  const el = document.getElementById("version");
+  if (el) el.textContent = number ? `Version ${number}` : "Version unbekannt (offline gestartet)";
+}
+
 /** opened: Die App kam gerade nach vorn. Nur dann, und nur vor dem ersten Antippen, lädt sie von selbst neu. */
 async function checkForUpdate(opened) {
   const since = Date.now();
-  const [atStart, latest] = await Promise.all([loadedVersion, latestVersion()]);
-  // Kam auch nur ein Teil aus dem Zwischenspeicher, ist die geladene Version unbekannt.
-  const loaded = globalThis.loadedFromCache ? null : atStart;
+  const [loaded, latest] = await Promise.all([runningVersion(), latestVersion()]);
   if (!latest || loaded === latest) return;
   if (opened && touchedAt < since && document.visibilityState === "visible" && canReload()) {
     sessionStorage.setItem(VIEW_KEY, view);
