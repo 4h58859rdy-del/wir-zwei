@@ -464,3 +464,4 @@ a.button.soft { background: var(--accent-soft); color: var(--accent); font-weigh
 .day-choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 4px; }
 .day-choice button { padding: 12px 4px; font-size: 15px; background: var(--fill); }
 .day-choice button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.match-banner .saved { margin-top: 6px; }
