@@ -111,7 +111,7 @@ export function seasonOf(date) {
   return "winter";
 }
 
-function fits(s, date) {
+export function inSeason(s, date) {
   if (s.period) {
     const md = dayKey(date).slice(5);
     return md >= s.period[0] && md <= s.period[1];
@@ -167,12 +167,12 @@ export function suggestionsFor(day, coupleId, round = 0, date = new Date(), pref
 function pickRound(day, coupleId, round, date, seen, prefs) {
   const w = (s) => weightOf(s, prefs);
   const rnd = mulberry32(fnv1a(round === 0 ? `${coupleId}|${day}` : `${coupleId}|${day}|${round}`));
-  let local = LOCAL.filter(s => fits(s, date) && !seen.has(s.id));
-  let all = ALL.filter(s => fits(s, date) && !seen.has(s.id));
+  let local = LOCAL.filter(s => inSeason(s, date) && !seen.has(s.id));
+  let all = ALL.filter(s => inSeason(s, date) && !seen.has(s.id));
   if (all.length < PER_DAY) {             // Vorrat leer: wieder von vorn
     seen.clear();
-    local = LOCAL.filter(s => fits(s, date));
-    all = ALL.filter(s => fits(s, date));
+    local = LOCAL.filter(s => inSeason(s, date));
+    all = ALL.filter(s => inSeason(s, date));
   }
   // Mischung: höchstens eine Idee aus der Region, der Rest allgemein.
   const picked = [];
