@@ -165,6 +165,29 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
+  // Eigene Rezepte, gemeinsam: mealinfo/own = { r: { [rezeptId]: { title, minutes, ingredients, steps, photos: [fotoId], by, at, gone } } }
+  // Fotos einzeln, damit sie nicht bei jedem Öffnen mitgeladen werden: mealinfo/photo-{fotoId} = { r: { data } }
+  // Beides liegt unter mealinfo, dafür reichen die vorhandenen Sicherheitsregeln.
+  async saveOwnRecipe(coupleId, id, entry) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealinfo", "own"), { r: { [id]: entry } }, { merge: true });
+  }
+
+  watchOwnRecipes(coupleId, cb) {
+    return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId, "mealinfo", "own"),
+      (snap) => cb(snap.exists() ? snap.data().r ?? {} : {}),
+      (err) => console.error(err));
+  }
+
+  // data = Data-URL. Ohne data wird das Foto geleert (Löschen erlauben die Regeln hier nicht).
+  async savePhoto(coupleId, photoId, data) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealinfo", `photo-${photoId}`), { r: data ? { data } : {} });
+  }
+
+  async getPhoto(coupleId, photoId) {
+    const snap = await this.fb.getDoc(this.fb.doc(this.db, "couples", coupleId, "mealinfo", `photo-${photoId}`));
+    return snap.exists() ? snap.data().r?.data ?? null : null;
+  }
+
   // Gewichte pro Person: weights/{memberId} = { w: { "Beinpresse": 45, … } }
   async saveWeights(coupleId, memberId, w) {
     await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "weights", memberId), { w });
@@ -229,7 +252,7 @@ class LocalStore {
 
   read() {
     const db = JSON.parse(localStorage.getItem(LKEY) || "{}");
-    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {}; db.weights ??= {}; db.foodprefs ??= {}; db.mealplans ??= {}; db.mealinfo ??= {};
+    db.couples ??= {}; db.votes ??= {}; db.items ??= {}; db.locations ??= {}; db.plans ??= {}; db.workouts ??= {}; db.weights ??= {}; db.foodprefs ??= {}; db.mealplans ??= {}; db.mealinfo ??= {}; db.ownrecipes ??= {}; db.photos ??= {};
     return db;
   }
 
@@ -369,6 +392,27 @@ class LocalStore {
 
   watchMealInfo(coupleId, cb) {
     return this.listen(() => cb(this.read().mealinfo[coupleId] ?? {}));
+  }
+
+  async saveOwnRecipe(coupleId, id, entry) {
+    const db = this.read();
+    const all = (db.ownrecipes[coupleId] ??= {});
+    all[id] = { ...(all[id] ?? {}), ...entry };
+    this.write(db);
+  }
+
+  watchOwnRecipes(coupleId, cb) {
+    return this.listen(() => cb(this.read().ownrecipes[coupleId] ?? {}));
+  }
+
+  async savePhoto(coupleId, photoId, data) {
+    const db = this.read();
+    if (data) db.photos[`${coupleId}/${photoId}`] = data; else delete db.photos[`${coupleId}/${photoId}`];
+    this.write(db);
+  }
+
+  async getPhoto(coupleId, photoId) {
+    return this.read().photos[`${coupleId}/${photoId}`] ?? null;
   }
 
   async saveWeights(coupleId, memberId, w) {
