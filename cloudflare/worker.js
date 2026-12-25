@@ -139,7 +139,7 @@ async function remind(today, env) {
     const days = phone.days ?? DEFAULT_DAYS;
     const day = addDays(today, -days);
     const ids = undistributed(await readVotes(day, env), activities, day, today);
-    if (ids.length) await sendPush(phone, reminderText(ids, titles, days), env);
+    if (ids.length) await sendPush(phone, reminderText(ids, titles), env);
   }));
   const failed = results.filter(r => r.status === "rejected");
   if (failed.length) throw new Error(failed.map(r => r.reason.message).join("; "));
@@ -162,13 +162,12 @@ function undistributed(votes, activities, day, today) {
   });
 }
 
-function reminderText(ids, titles, days) {
-  const wait = days === 1 ? "einem Tag" : `${days} Tagen`;
-  const names = ids.map(id => titles[id]).filter(Boolean);
-  const body = ids.length === 1
-    ? `${names.length ? `„${names[0]}“` : "Ein Match"} ist seit ${wait} euer Match, hat aber noch keinen Tag. Wann passt es euch?`
-    : `${ids.length} Matches haben nach ${wait} noch keinen Tag${names.length ? `: ${names.join(", ")}` : ""}. Wann passt es euch?`;
-  return { title: "Matches noch nicht verteilt", body };
+function reminderText(ids, titles) {
+  const names = ids.map(id => titles[id]).filter(Boolean).map(name => `„${name}“`);
+  const what = ids.length === 1
+    ? `${names[0] ?? "Euer Match"} hat`
+    : `${names.length === ids.length ? list(names) : `${ids.length} Matches`} haben`;
+  return { title: "Da wartet noch was auf euch 💕", body: `${what} noch keinen Tag. Wann habt ihr Lust?` };
 }
 
 /** Titel der Vorschläge aus der veröffentlichten App. Fehlen sie, kommt die Mitteilung ohne Namen. */
