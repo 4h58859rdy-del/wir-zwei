@@ -94,6 +94,7 @@ let view = "today";           // "today" | "week" | "shop" | "settings"
 let today = dayKey();
 let unsub = [];
 let errorText = "";
+let updateReady = false;       // es gibt eine neuere Version, siehe checkForUpdate()
 const OFFLINE = "Keine Verbindung zum Internet. Sobald du online bist, geht es weiter.";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c =>
@@ -179,7 +180,7 @@ function tabBar() {
       <button data-view="food" class="${["food", "quiz", "food-shop", "cookbook"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
       <button data-view="shop" class="${view === "shop" ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
       <button data-view="training" class="${["training", "plan-edit", "plan-quiz", "plan-result"].includes(view) ? "on" : ""}">${ICONS.training}<span>Training</span></button>
-      <button data-view="settings" class="${["settings", "siri"].includes(view) ? "on" : ""}">${ICONS.more}<span>Mehr</span></button>
+      <button data-view="settings" class="${["settings", "siri"].includes(view) ? "on" : ""}">${ICONS.more}${updateReady ? UPDATE_DOT : ""}<span>Mehr</span></button>
     </nav>`;
 }
 
@@ -1612,7 +1613,7 @@ function renderSettings() {
         <div class="who">${p ? avatar(p.name, "sm") : ""} Partner: <strong>${esc(p?.name ?? "noch nicht verbunden")}</strong></div>
       </div>
       <div class="card">
-        <strong>App aktualisieren</strong>
+        <strong id="updateTitle">${updateReady ? UPDATE_TITLE : "App aktualisieren"}</strong>
         <p class="muted small">Lädt die App neu und holt die neueste Version. Eure Verbindung und alle Daten bleiben erhalten.</p>
         <button id="refreshApp" class="soft">Jetzt aktualisieren</button>
         <p id="refreshNote" class="muted small" role="status">${justRefreshed ? `✓ Aktualisiert um ${loadedAt} Uhr` : ""}</p>
@@ -1656,6 +1657,10 @@ function renderSettings() {
 const REFRESHED_KEY = "paar-aktualisiert";
 const justRefreshed = sessionStorage.getItem(REFRESHED_KEY) === "1";
 sessionStorage.removeItem(REFRESHED_KEY);
+// Nach einem Update von selbst: wieder dort weitermachen, wo man war.
+const VIEW_KEY = "paar-ansicht";
+const resumeView = sessionStorage.getItem(VIEW_KEY);
+sessionStorage.removeItem(VIEW_KEY);
 const loadedAt = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 
 const wait = (ms) => new Promise(done => setTimeout(done, ms));
@@ -1693,6 +1698,52 @@ async function refreshApp() {
   }
   sessionStorage.setItem(REFRESHED_KEY, "1");
   location.reload();
+}
+
+// Updates von selbst holen. Beim Neustart lädt die App immer die neueste Version. Meist holt das
+// iPhone sie aber nur aus dem Hintergrund zurück, dann läuft noch die alte. Deshalb wird beim
+// Zurückkehren die Versionsnummer in sw.js mit der vom Laden der Seite verglichen.
+const UPDATE_DOT = `<b class="dot" role="img" aria-label="Neue Version verfügbar"></b>`;
+const UPDATE_TITLE = "Neue Version verfügbar";
+const UPDATE_CHECK_MS = 15 * 60 * 1000;
+// Hier geht beim Neuladen nichts verloren. Quiz, Planeditor und Siri-Anleitung fehlen absichtlich.
+const RELOAD_VIEWS = ["today", "week", "food", "cookbook", "shop", "training", "settings"];
+let touchedAt = 0;
+
+async function latestVersion() {
+  try {
+    const res = await fetch("sw.js", { cache: "no-store" });
+    return res.ok ? /CACHE = "(.+?)"/.exec(await res.text())?.[1] ?? null : null;
+  } catch { return null; }   // ohne Netz: nächstes Mal
+}
+
+const loadedVersion = store.isLocal ? null : latestVersion();
+
+function canReload() {
+  const typing = [...$app.querySelectorAll("input, textarea")]
+    .some(el => el === document.activeElement || (!["checkbox", "radio"].includes(el.type) && el.value !== el.defaultValue));
+  return me.coupleId && loadedCouple === me.coupleId && partner() && RELOAD_VIEWS.includes(view) && !typing && !dragging && !store.pending;
+}
+
+/** opened: Die App kam gerade nach vorn. Nur dann, und nur vor dem ersten Antippen, lädt sie von selbst neu. */
+async function checkForUpdate(opened) {
+  const since = Date.now();
+  const [atStart, latest] = await Promise.all([loadedVersion, latestVersion()]);
+  // Kam auch nur ein Teil aus dem Zwischenspeicher, ist die geladene Version unbekannt.
+  const loaded = globalThis.loadedFromCache ? null : atStart;
+  if (!latest || loaded === latest) return;
+  if (opened && touchedAt < since && document.visibilityState === "visible" && canReload()) {
+    sessionStorage.setItem(VIEW_KEY, view);
+    location.reload();
+    return;
+  }
+  if (!loaded) return;   // unbekannt, also nichts behaupten
+  updateReady = true;
+  // Nur ergänzen statt neu zeichnen, damit keine Eingabe verloren geht.
+  const tab = $app.querySelector('.tabbar [data-view="settings"]');
+  if (tab && !tab.querySelector(".dot")) tab.insertAdjacentHTML("beforeend", UPDATE_DOT);
+  const title = document.getElementById("updateTitle");
+  if (title) title.textContent = UPDATE_TITLE;
 }
 
 // Anleitung für den Siri-Kurzbefehl: ein Schritt pro Seite. Der Stand wird gemerkt, weil man
@@ -1938,6 +1989,7 @@ if (pendingJoin && me.name && me.memberId && me.coupleId !== pendingJoin) {
 } else if (me.coupleId) {
   siriStep = loadSiriStep() ?? 0;
   if (justRefreshed) view = "settings";
+  else if (RELOAD_VIEWS.includes(resumeView)) view = resumeView;
   else if (siriStep) view = "siri";   // mitten in der Anleitung: dort weitermachen
   start();
 } else {
@@ -1946,4 +1998,9 @@ if (pendingJoin && me.name && me.memberId && me.coupleId !== pendingJoin) {
 
 if ("serviceWorker" in navigator && !store.isLocal) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
+  document.addEventListener("pointerdown", () => { touchedAt = Date.now(); }, true);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkForUpdate(true);
+  });
+  setInterval(() => { if (document.visibilityState === "visible") checkForUpdate(false); }, UPDATE_CHECK_MS);
 }
