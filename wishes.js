@@ -1,8 +1,11 @@
 // Wunschliste: Ordnen der Wünsche und Prüfen des Weblinks.
-// Aufbau: { [memberId]: { [wunschId]: { title, note, link, photos: [fotoId], at } } }, gelöscht = null (siehe store.saveWish).
+// Aufbau: { [memberId oder SHARED]: { [wunschId]: { title, note, link, photos: [fotoId], by, at } } }, gelöscht = null (siehe store.saveWish).
 
-/** Wünsche einer Person, neueste zuerst. */
-export const wishList = (wishes, memberId) => Object.entries(wishes[memberId] ?? {})
+/** Schlüssel der gemeinsamen Liste, neben den Personen. */
+export const SHARED = "both";
+
+/** Wünsche einer Liste, neueste zuerst. */
+export const wishList = (wishes, owner) => Object.entries(wishes[owner] ?? {})
   .filter(([, w]) => w).map(([id, w]) => ({ ...w, id })).sort((a, b) => b.at - a.at);
 
 /**
