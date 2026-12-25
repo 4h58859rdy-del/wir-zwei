@@ -3,7 +3,7 @@
 //  - LocalStore: Testmodus im Browser, zwei Tabs synchronisieren sich gegenseitig
 //
 // Datenmodell:
-//  couples/{coupleId}                      { members: { memberId: name }, createdAt }
+//  couples/{coupleId}                      { members: { memberId: name }, createdAt, shuffles, activities }
 //  couples/{coupleId}/votes/{day_sid_mid}  { day, suggestionId, memberId, name, value (1|0) }
 //  couples/{coupleId}/items/{itemId}       { text, done, by, at }   (Einkaufszettel)
 //
@@ -55,12 +55,12 @@ class FirebaseStore {
     });
   }
 
-  // cb bekommt { members, shuffles } oder null (Paar gibt es nicht).
+  // cb bekommt { members, shuffles, activities } oder null (Paar gibt es nicht).
   // offline() kommt, wenn der Server nicht antwortet und nichts zwischengespeichert ist.
   watchCouple(coupleId, cb, offline = () => {}) {
     return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId), { includeMetadataChanges: true },
       (snap) => {
-        if (snap.exists()) cb({ members: snap.data().members || {}, shuffles: snap.data().shuffles || {} });
+        if (snap.exists()) cb({ members: snap.data().members || {}, shuffles: snap.data().shuffles || {}, activities: snap.data().activities || {} });
         else if (snap.metadata.fromCache) offline();
         else cb(null);
       },
@@ -70,6 +70,12 @@ class FirebaseStore {
   // Neu mischen: Zähler pro Tag, beide Handys rechnen daraus dieselben Vorschläge.
   async setShuffle(coupleId, day, round) {
     await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId), { [`shuffles.${day}`]: round });
+  }
+
+  // Wochenplan: ein Eintrag je Idee, Aufbau siehe week.js. Er steht direkt am Paar, dafür
+  // reichen die vorhandenen Sicherheitsregeln.
+  async setActivity(coupleId, suggestionId, entry) {
+    await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId), { [`activities.${suggestionId}`]: entry });
   }
 
   async setVote(coupleId, vote) {
@@ -253,7 +259,7 @@ class LocalStore {
   watchCouple(coupleId, cb) {
     return this.listen(() => {
       const c = this.read().couples[coupleId];
-      cb(c ? { members: c.members, shuffles: c.shuffles ?? {} } : null);
+      cb(c ? { members: c.members, shuffles: c.shuffles ?? {}, activities: c.activities ?? {} } : null);
     });
   }
 
@@ -262,6 +268,14 @@ class LocalStore {
     const c = db.couples[coupleId];
     if (!c) return;
     c.shuffles = { ...(c.shuffles ?? {}), [day]: round };
+    this.write(db);
+  }
+
+  async setActivity(coupleId, suggestionId, entry) {
+    const db = this.read();
+    const c = db.couples[coupleId];
+    if (!c) return;
+    c.activities = { ...(c.activities ?? {}), [suggestionId]: entry };
     this.write(db);
   }
 

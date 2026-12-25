@@ -8,6 +8,7 @@ Eine Web-App, die ihr auf beiden iPhones wie eine normale App auf den Home-Bilds
 - **3 Vorschläge pro Tag**, passend zur Jahreszeit, mindestens einer aus der Region Wermelskirchen / Remscheid. Beide Handys sehen dieselben.
 - **Weblink zu jeder Idee:** offizielle Seite, Anbieter in der Nähe, Anleitung oder eine Karten-Suche. Ändern in `links.js` (Adresse und Beschriftung je Idee).
 - **Abstimmen** mit 👍 / 👎. Die Stimme des anderen wird erst sichtbar, wenn du selbst abgestimmt hast. Doppeltes Ja = **Match** 🎉.
+- **Wochenplan:** Unter *Heute › Wochenplan* sammeln sich eure Matches. Ihr zieht sie am Griff auf einen Tag dieser oder der nächsten Woche, oder tippt sie an und wählt den Tag. Der Plan ist gemeinsam, jede Änderung erscheint sofort auf dem anderen Handy. Erledigtes abhaken; was in einer vergangenen Woche nicht abgehakt wurde, liegt wieder bei „Noch ohne Tag“ (Regeln in `week.js`).
 - **Lernt eure Vorlieben:** Aus euren bisherigen Stimmen merkt sich die App, welche Arten von Unternehmungen ihr mögt (z. B. Gemütlich, Aktiv, Kultur), und schlägt davon mehr vor. Gemeinsam abgelehnte Ideen kommen kaum noch, Matches dürfen wiederkommen. Etwas Zufall bleibt immer. Die Übersicht steht im Tab *Mehr* unter „Das mögt ihr“.
 - **Neu mischen:** Gefallen die drei nicht, gibt's per Knopf drei neue, für beide gleich.
 - **Entfernung zwischen euch:** eigenes Widget auf *Heute*; je näher ihr euch seid, desto näher rücken die Figuren zusammen. Freiwillig, jede Person schaltet es auf dem eigenen Handy ein (im Widget oder im Tab *Mehr*). Gespeichert wird nur eine grobe Position (ca. 1 km) und nur der letzte Stand, beim Ausschalten wird sie gelöscht. Keine Karte, kein Verlauf. Haben beide sie eingeschaltet, aktualisiert sie sich beim Öffnen und danach jede Minute von selbst, solange die App offen ist (grüner Punkt „Aktuell“). Bei geschlossener App bleibt der letzte Standort stehen, sein Alter steht dabei.
@@ -93,6 +94,7 @@ store.js              Datenspeicher (Firebase oder Testmodus)
 siri.js               Adresse und Text für den Siri-Kurzbefehl
 siri-guide.js         Bebilderte Anleitung für den Siri-Kurzbefehl
 suggestions.js        Vorschlagskatalog und Tagesauswahl
+week.js               Wochenplan aus den Matches, Ziehen auf die Tage
 links.js              Weblink zu jedem Vorschlag
 link.js               Persönliche Links und Manifest für den Home-Bildschirm
 firebase-config.js    Werte des Firebase-Projekts
