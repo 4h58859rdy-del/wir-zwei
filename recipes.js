@@ -164,6 +164,7 @@ export const STYLES = {
   hand: { label: "Wraps & Burger", ids: "puten-wrap spinat-feta-wraps veggie-burger thunfisch-toast" },
   pfanne: { label: "Pfanne & Topf", ids: "haehnchen-reis-brokkoli omelett puten-geschnetzeltes lauch-quiche gyros-pfanne quark-pfannkuchen pilz-risotto rinder-gulasch" },
   // Genussgerichte: kommen nur am Cheat Day auf den Plan.
+  own: { label: "Eigene", ids: "" },   // selbst eingetragen, siehe own-recipes.js
   cheat: { label: "Cheat Day", ids: "cheat-burger cheat-pizza cheat-lasagne cheat-carbonara cheat-kaesespaetzle cheat-schnitzel cheat-wings cheat-mac-cheese cheat-nachos cheat-currywurst cheat-fish-chips cheat-kaiserschmarrn cheat-loaded-fries cheat-tofu-doener" },
 };
 function styleOf(id) {
@@ -345,6 +346,8 @@ export const OPTIONAL = new Set(["zwiebel", "knoblauch", "koriander", "chili", "
 
 /** Zutatenliste angepasst an eure Profile: Weglassbares raus, laktosefrei markiert, Fertigprodukte für Allergien gemerkt. */
 export function adaptIngredients(r, profiles) {
+  // Eigene Rezepte bleiben, wie ihr sie geschrieben habt.
+  if (r.own) return { list: r.own, left: [], check: [] };
   const dislikes = new Set(profiles.flatMap(p => p.dislikes ?? []));
   const lactoseFree = profiles.some(p => (p.allergies ?? []).includes("laktose"));
   const allergic = profiles.some(p => (p.allergies ?? []).length);
@@ -362,6 +365,7 @@ export function adaptIngredients(r, profiles) {
 
 /** Darf dieses Rezept für alle Profile auf den Tisch? */
 export function allowed(r, profiles) {
+  if (r.own) return true;   // selbst eingetragen, also gewollt
   const keys = keysOf(r);
   for (const p of profiles) {
     const blocked = new Set(DIET_BLOCK[p.diet ?? "alles"] ?? []);
@@ -402,7 +406,7 @@ function score(r, profiles, { info = {}, week = weekKey(), plan = {}, day = 0 } 
     const other = recipeById(id);
     if (!other || Number(d) === Number(day)) continue;
     const near = Math.abs(d - day) === 1 ? 0.1 : 1;
-    if (mainOf(other) === mainOf(r)) s *= 0.15 * near;
+    if (mainOf(r) && mainOf(other) === mainOf(r)) s *= 0.15 * near;
     if (other.style === r.style) s *= 0.12 * near;
     if (sideOf(other) && sideOf(other) === sideOf(r)) s *= 0.6;
   }
@@ -450,7 +454,12 @@ export function matchesSearch(r, query) {
   return plain(query).split(/[^a-z0-9]+/).filter(Boolean).every(w => hay.includes(w.length < 3 ? ` ${w}` : w));
 }
 
-export const recipeById = (id) => RECIPES.find(r => r.id === id);
+// Eigene Rezepte kommen aus der Datenbank dazu. Von selbst vorgeschlagen werden sie nicht.
+let ownRecipes = [];
+export function setOwnRecipes(list) { ownRecipes = list; }
+export const allRecipes = () => [...ownRecipes, ...RECIPES];
+
+export const recipeById = (id) => RECIPES.find(r => r.id === id) ?? ownRecipes.find(r => r.id === id);
 
 /** Summiert die Zutaten aller Rezepte der Woche. */
 export function shoppingFor(recipeIds, profiles = []) {
@@ -470,7 +479,7 @@ export function shoppingFor(recipeIds, profiles = []) {
 
 export function amountText(x) {
   if (!x.amount || !x.unit) return "";
-  return `${String(x.amount).replace(".", ",")} ${x.unit}`;
+  return `${String(Math.round(x.amount * 100) / 100).replace(".", ",")} ${x.unit}`;
 }
 
 export function weekKey(date = new Date()) {

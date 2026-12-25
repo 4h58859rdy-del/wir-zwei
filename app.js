@@ -7,8 +7,9 @@ import { personalUrl, restoreUrl, parseLink, setManifest } from "./link.js";
 import * as geo from "./location.js";
 import * as siri from "./siri.js";
 import { GUIDE as siriGuide } from "./siri-guide.js";
-import { ING, STYLES, RECIPES, matchesSearch, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
+import { ING, STYLES, allRecipes, setOwnRecipes, matchesSearch, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
+import { toRecipes, shrinkPhoto, MAX_PHOTOS } from "./own-recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
 import { exerciseImage } from "./exercise-images.js";
@@ -88,6 +89,9 @@ let bookStyle = "";            // Filter nach Küchenrichtung
 let bookQuery = "";            // Suche in den gespeicherten Rezepten
 let openBookRecipe = null;     // im Rezeptbuch aufgeklapptes Rezept
 let openRecipes = new Set();
+let ownEntries = {};           // eigene Rezepte, wie eingetippt, siehe store.saveOwnRecipe
+let editing = null;            // offenes Rezeptformular: { id, photos: [fotoId], from }
+let shopOnly = null;           // Zutaten nur für dieses Rezept einkaufen, sonst für die ganze Woche
 let have = {};                 // Einkaufsliste aus dem Plan: { key: true } = haben wir schon              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
 let view = "today";           // "today" | "week" | "shop" | "settings"
@@ -140,6 +144,11 @@ function render() {
   if (view === "food") return renderFood();
   if (view === "food-shop") return renderFoodShop();
   if (view === "cookbook") return renderCookbook();
+  if (view === "recipe-edit") {
+    // Formular nicht neu zeichnen, während getippt wird.
+    if (!document.getElementById("recipeForm")) renderRecipeForm();
+    return;
+  }
   if (view === "quiz") {
     if (!document.getElementById("quizForm")) renderQuiz();
     return;
@@ -167,6 +176,7 @@ const ICONS = {
   training: svg('<path d="M6.5 7v10M17.5 7v10M3.8 9.5v5M20.2 9.5v5M6.5 12h11"/>'),
   shuffle: svg('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21M3 17h3.5c1.6 0 2.8-1.3 3.9-3M14 10c1-1.7 2.2-3 3.5-3H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>'),
   link: svg('<path d="M9 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V15M13.5 4H20v6.5M20 4l-9 9"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
   search: svg('<circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.6 15.6 4.6 4.6"/>'),
   grip: svg('<path d="M5 9h14M5 15h14"/>'),
   more: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/>'),
@@ -177,7 +187,7 @@ function tabBar() {
   return `
     <nav class="tabbar">
       <button data-view="today" class="${["today", "week"].includes(view) ? "on" : ""}">${ICONS.today}<span>Heute</span></button>
-      <button data-view="food" class="${["food", "quiz", "food-shop", "cookbook"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
+      <button data-view="food" class="${["food", "quiz", "food-shop", "cookbook", "recipe-edit"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
       <button data-view="shop" class="${view === "shop" ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
       <button data-view="training" class="${["training", "plan-edit", "plan-quiz", "plan-result"].includes(view) ? "on" : ""}">${ICONS.training}<span>Training</span></button>
       <button data-view="settings" class="${["settings", "siri"].includes(view) ? "on" : ""}">${ICONS.more}${updateReady ? UPDATE_DOT : ""}<span>Mehr</span></button>
@@ -746,7 +756,7 @@ function toggleSaved(id) {
   rememberMeals({ [id]: { saved: !mealInfo[id]?.saved, by: me.name } });
   render();
 }
-const savedRecipes = () => RECIPES.filter(r => mealInfo[r.id]?.saved);
+const savedRecipes = () => allRecipes().filter(r => mealInfo[r.id]?.saved);
 /** Ausgewählte Tage, deren Zutaten noch nicht auf dem Einkaufszettel stehen. */
 const daysToShop = () => takenDays().filter(d => shopped[d] !== mealPlan[d]);
 
@@ -823,20 +833,25 @@ function recipeBody(r) {
   const p = r.photo;
   return `
     <div class="meal-body">
-      <strong class="small">Zutaten für 2</strong>
-      <ul class="exercises">${list.map(x => `<li>${esc(x.name)}${amountText(x) ? ` · ${esc(amountText(x))}` : ""}</li>`).join("")}</ul>
+      ${r.photos?.length ? `<div class="own-photos">${r.photos.map((id, n) => `
+        <button data-zoom="${esc(id)}" aria-label="Foto ${n + 1} groß ansehen">${ownPhoto(id)}</button>`).join("")}</div>` : ""}
+      ${list.length ? `<strong class="small">Zutaten für 2</strong>
+      <ul class="exercises">${list.map(x => `<li>${esc(x.said ?? x.name)}${amountText(x) ? ` · ${esc(amountText(x))}` : ""}</li>`).join("")}</ul>` : ""}
       ${left.length ? `<p class="muted small">Lasst ihr weg: ${esc(left.join(", "))}. Im Rezept einfach überspringen.</p>` : ""}
       ${check.length ? `<p class="muted small">Wegen eurer Allergien bitte kurz die Zutatenliste auf der Packung prüfen: ${esc(check.join(", "))}.</p>` : ""}
-      <p class="muted small">Öl, Salz und Pfeffer setzen wir immer voraus.</p>
-      <strong class="small">So geht's</strong>
-      <ol class="steps">${r.steps.map(([head, text]) => `<li><b>${esc(head)}</b><span>${esc(text)}</span></li>`).join("")}</ol>
-      <p class="tip"><b>Tipp:</b> ${esc(r.tip)}</p>
+      ${r.own ? "" : `<p class="muted small">Öl, Salz und Pfeffer setzen wir immer voraus.</p>`}
+      ${r.steps.length ? `<strong class="small">So geht's</strong>
+      <ol class="steps">${r.steps.map(([head, text]) => `<li>${head ? `<b>${esc(head)}</b>` : ""}<span>${esc(text)}</span></li>`).join("")}</ol>` : ""}
+      ${r.tip ? `<p class="tip"><b>Tipp:</b> ${esc(r.tip)}</p>` : ""}
+      ${r.own ? `<button class="soft edit-own" data-edit="${esc(r.id)}">Rezept bearbeiten</button>` : ""}
       ${p ? `<p class="muted small credit">Beispielbild: <a href="${esc(p.source)}" target="_blank" rel="noopener">${esc(p.author)}</a>, ${p.licenseUrl
         ? `<a href="${esc(p.licenseUrl)}" target="_blank" rel="noopener">${esc(p.license)}</a>` : esc(p.license)}, zugeschnitten</p>` : ""}
     </div>`;
 }
 
-const recipeFacts = (r) => `⏱ ${r.minutes} Min. · 💪 ca. ${r.protein} g Eiweiß pro Person`;
+const recipeFacts = (r) => r.own
+  ? `${r.minutes ? `⏱ ${r.minutes} Min. · ` : ""}Eigenes Rezept${r.by ? ` von ${esc(r.by)}` : ""}`
+  : `⏱ ${r.minutes} Min. · 💪 ca. ${r.protein} g Eiweiß pro Person`;
 const cheatPill = (r) => r.cheat ? ` <span class="cheat-pill">🍔 Cheat Day</span>` : "";
 const heartButton = (r) => {
   const on = !!mealInfo[r.id]?.saved;
@@ -844,10 +859,261 @@ const heartButton = (r) => {
 };
 const bindHearts = () => $app.querySelectorAll("[data-save]").forEach(b => b.onclick = () => toggleSaved(b.dataset.save));
 
+// ------------------------------------------------------------------ Eigene Rezepte
+
+const PLUS_BUTTON = `<button class="plus" id="addRecipe" aria-label="Eigenes Rezept hinzufügen">${ICONS.plus}</button>`;
+
+function showOwn(entries) {
+  ownEntries = entries;
+  setOwnRecipes(toRecipes(entries));
+}
+
+// Fotos werden erst geladen, wenn sie zu sehen sind, und danach auf dem Handy behalten.
+// Eine Kennung gehört immer zum selben Bild, deshalb müssen sie nie aufgefrischt werden.
+const PHOTO_CACHE = "wir-zwei-fotos";   // steht auch in sw.js
+const NO_PHOTO = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const photoData = new Map();
+const photoTries = new Map();
+const photoKey = (id) => `./eigene-fotos/${id}`;
+
+async function keepPhoto(id, data) {
+  try { await (await caches.open(PHOTO_CACHE)).put(photoKey(id), new Response(data)); } catch { /* dann eben jedes Mal laden */ }
+}
+
+async function fetchPhoto(id) {
+  try {
+    const kept = await (await caches.open(PHOTO_CACHE)).match(photoKey(id));
+    if (kept) return await kept.text();
+  } catch { /* ohne Zwischenspeicher weiter */ }
+  const data = await store.getPhoto(me.coupleId, id);
+  if (!data?.startsWith("data:image/")) return null;
+  keepPhoto(id, data);
+  return data;
+}
+
+async function loadPhoto(id) {
+  const tries = photoTries.get(id) ?? 0;
+  if (photoData.has(id) || tries < 0 || tries >= 5) return;
+  photoTries.set(id, -1);   // lädt gerade
+  const data = await fetchPhoto(id).catch(() => null);
+  if (data) {
+    photoTries.delete(id);
+    photoData.set(id, data);
+    document.querySelectorAll(`[data-photo="${CSS.escape(id)}"]`).forEach(img => { img.src = data; });
+    return;
+  }
+  // Vielleicht lädt das andere Handy es gerade erst hoch.
+  setTimeout(() => {
+    photoTries.set(id, tries + 1);
+    if (document.querySelector(`[data-photo="${CSS.escape(id)}"]`)) loadPhoto(id);
+  }, 8000);
+}
+
+function ownPhoto(id, cls = "", attrs = "") {
+  loadPhoto(id);
+  return `<img class="${cls}" data-photo="${esc(id)}" src="${esc(photoData.get(id) ?? NO_PHOTO)}" alt="" ${attrs}>`;
+}
+
+const hasPhoto = (r) => !!(r.photo || r.photos?.length);
+const mealPhoto = (r, attrs = "") => r.photo
+  ? `<img class="meal-photo" src="${r.photo.file}" alt="Beispielbild: ${esc(r.title)}" loading="lazy" width="800" height="450" ${attrs}>`
+  : r.photos?.length ? ownPhoto(r.photos[0], "meal-photo", attrs) : "";
+const thumb = (r) => r.photo
+  ? `<img class="thumb" src="${r.photo.file}" alt="" loading="lazy" width="64" height="64">`
+  : ownPhoto(r.photos[0], "thumb");
+
+function bindRecipeBody() {
+  $app.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => openRecipeForm(b.dataset.edit));
+  $app.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => showPhoto(b.dataset.zoom));
+}
+
+// Ganzes Foto, zum Beispiel eine abfotografierte Kochbuchseite. Liegt außerhalb von $app wie das Übungsbild.
+function showPhoto(id) {
+  document.getElementById("photoSheet")?.remove();
+  const sheet = document.createElement("dialog");
+  sheet.id = "photoSheet";
+  sheet.className = "sheet";
+  sheet.innerHTML = `
+    <div class="photo-full" tabindex="-1" autofocus>${ownPhoto(id)}</div>
+    <button class="primary wide" id="closePhoto">Fertig</button>`;
+  document.body.append(sheet);
+  sheet.onclose = () => sheet.remove();
+  sheet.onclick = (e) => { if (e.target === sheet) sheet.close(); };
+  sheet.querySelector("#closePhoto").onclick = () => sheet.close();
+  sheet.showModal();
+}
+
+const dayOptions = (selected) => MEAL_DAYS.map((name, i) => {
+  const d = String(i + 1);
+  const now = accepted[d] ? recipeById(mealPlan?.[d]) : null;
+  return `<option value="${d}" ${d === selected ? "selected" : ""}>${name}${now ? ` (statt ${esc(now.title)})` : ""}</option>`;
+}).join("");
+
+function openRecipeForm(id = null) {
+  editing = { id, photos: [...(ownEntries[id]?.photos ?? [])], from: view };
+  view = "recipe-edit";
+  render();
+  window.scrollTo(0, 0);
+}
+
+function renderRecipeForm() {
+  const { id } = editing;
+  const e = ownEntries[id] ?? {};
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top"><h1>${id ? "Rezept bearbeiten" : "Eigenes Rezept"}</h1></header>
+    <form id="recipeForm">
+      <div class="card fields">
+        <label for="rTitle">Name</label>
+        <input type="text" id="rTitle" maxlength="80" required autocomplete="off" placeholder="z. B. Omas Kartoffelsuppe" value="${esc(e.title)}">
+        <label for="rMinutes">Dauer in Minuten <span class="muted">(freiwillig)</span></label>
+        <input type="text" id="rMinutes" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="30" value="${e.minutes || ""}">
+      </div>
+      <div class="card fields">
+        <strong>Fotos</strong>
+        <p class="muted small">Bis zu ${MAX_PHOTOS}, das erste wird das Titelbild. Auch eine abfotografierte Kochbuchseite geht.</p>
+        <div class="own-photos" id="rPhotos"></div>
+        <p class="error" id="photoError" role="alert" hidden></p>
+      </div>
+      <div class="card fields">
+        <label for="rIngredients">Zutaten für 2 Personen</label>
+        <p class="muted small">Eine Zutat pro Zeile, am besten mit Menge.</p>
+        <textarea id="rIngredients" rows="6" maxlength="3000" placeholder="500 g Kartoffeln&#10;2 Zwiebeln&#10;1 EL Butter">${esc(e.ingredients)}</textarea>
+        <label for="rSteps">Zubereitung <span class="muted">(freiwillig)</span></label>
+        <p class="muted small">Ein Schritt pro Zeile.</p>
+        <textarea id="rSteps" rows="6" maxlength="8000" placeholder="Kartoffeln schälen und würfeln&#10;Zwiebeln in Butter anbraten">${esc(e.steps)}</textarea>
+      </div>
+      ${id ? "" : `<div class="card fields">
+        <strong>Wohin damit?</strong>
+        <p class="muted small">Ins Rezeptbuch kommt es immer.</p>
+        <label for="rDay">Wochenplan</label>
+        <select id="rDay" class="workout-select">
+          <option value="" selected>Nicht einplanen</option>
+          ${dayOptions("")}
+        </select>
+        <label class="switch-row"><span>Zutaten einkaufen</span><input type="checkbox" id="rShop"></label>
+      </div>`}
+      <button class="primary wide" id="saveRecipe">Speichern</button>
+      <button type="button" class="ghost" id="cancelRecipe">Abbrechen</button>
+      ${id ? `<button type="button" class="danger" id="deleteRecipe">Rezept löschen</button>` : ""}
+    </form>
+    ${tabBar()}`;
+
+  drawFormPhotos();
+  const field = (name) => document.getElementById(name).value.trim();
+  document.getElementById("cancelRecipe").onclick = () => { view = editing.from; render(); window.scrollTo(0, 0); };
+  document.getElementById("deleteRecipe")?.addEventListener("click", () => {
+    if (confirm(`„${e.title}“ für euch beide löschen?`)) deleteRecipe(id);
+  });
+  document.getElementById("recipeForm").onsubmit = (ev) => {
+    ev.preventDefault();
+    if (!field("rTitle") || editing.busy) return;
+    saveRecipe({
+      title: field("rTitle"),
+      minutes: Math.max(0, parseInt(field("rMinutes"), 10) || 0),
+      ingredients: field("rIngredients"),
+      steps: field("rSteps"),
+    }, id ? "" : field("rDay"), !id && document.getElementById("rShop").checked);
+  };
+  bindTabBar();
+}
+
+/** Nur die Fotozeile neu zeichnen, die Textfelder bleiben unberührt. */
+function drawFormPhotos() {
+  const form = editing;
+  const box = document.getElementById("rPhotos");
+  box.innerHTML = `
+    ${form.photos.map((id, n) => `<div class="own-photo">${ownPhoto(id)}
+      <button type="button" data-drop="${esc(id)}" aria-label="Foto ${n + 1} entfernen">✕</button></div>`).join("")}
+    ${form.photos.length < MAX_PHOTOS ? `<label class="photo-add ${form.busy ? "busy" : ""}">${form.busy ? "…" : ICONS.plus}<span>${form.busy ? "Lädt" : "Foto"}</span>
+      <input type="file" id="rFile" accept="image/*" multiple aria-label="Foto hinzufügen" ${form.busy ? "disabled" : ""}></label>` : ""}`;
+  document.getElementById("saveRecipe").disabled = !!form.busy;
+  box.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => {
+    form.photos = form.photos.filter(id => id !== b.dataset.drop);
+    drawFormPhotos();
+  });
+  document.getElementById("rFile")?.addEventListener("change", async (ev) => {
+    const files = [...ev.target.files];
+    const free = MAX_PHOTOS - form.photos.length;
+    const problems = files.length > free ? [`Mehr als ${MAX_PHOTOS} Fotos gehen nicht.`] : [];
+    form.busy = true;
+    drawFormPhotos();
+    for (const file of files.slice(0, free)) {
+      try {
+        const id = randomId(12);
+        photoData.set(id, await shrinkPhoto(file));
+        form.photos = [...form.photos, id];
+      } catch (err) {
+        console.error(err);
+        problems.push("Ein Foto ließ sich nicht öffnen. Versuch es mit einem anderen.");
+      }
+    }
+    form.busy = false;
+    if (editing !== form || !document.getElementById("rPhotos")) return;   // inzwischen abgebrochen
+    drawFormPhotos();
+    const error = document.getElementById("photoError");
+    error.textContent = problems.join(" ");
+    error.hidden = !problems.length;
+  });
+}
+
+function saveRecipe(input, day, shop) {
+  const { photos } = editing;
+  const id = editing.id ?? `own-${randomId(12)}`;
+  const old = ownEntries[id];
+  const entry = { ...input, photos, by: old?.by ?? me.name, at: old?.at ?? Date.now(), gone: false };
+  for (const p of photos) if (!old?.photos?.includes(p)) {
+    store.savePhoto(me.coupleId, p, photoData.get(p)).catch(fail);
+    keepPhoto(p, photoData.get(p));
+  }
+  dropPhotos((old?.photos ?? []).filter(p => !photos.includes(p)));
+  errorText = "";
+  showOwn({ ...ownEntries, [id]: entry });
+  store.saveOwnRecipe(me.coupleId, id, entry).catch(fail);
+  if (!old) rememberMeals({ [id]: { saved: true, by: me.name } });
+  if (day) planRecipe(id, day);
+  if (shop && adaptIngredients(recipeById(id), profiles()).list.length) return openFoodShop(id);
+  if (day) return;
+  // Neues Rezept: im Rezeptbuch zeigen. Beim Bearbeiten dorthin zurück, wo man herkam.
+  view = old ? editing.from : "cookbook";
+  if (view === "cookbook") {
+    if (!old) { bookTab = "saved"; bookStyle = ""; bookQuery = ""; }
+    openBookRecipe = id;
+  }
+  render();
+  window.scrollTo(0, 0);
+  $app.querySelector(`[data-recipe="${id}"]`)?.scrollIntoView({ block: "start" });
+}
+
+function dropPhotos(ids) {
+  for (const p of ids) {
+    store.savePhoto(me.coupleId, p, null).catch(fail);
+    globalThis.caches?.open(PHOTO_CACHE).then(c => c.delete(photoKey(p))).catch(() => {});
+  }
+}
+
+function deleteRecipe(id) {
+  const entry = { ...ownEntries[id], photos: [], gone: true };
+  dropPhotos(ownEntries[id]?.photos ?? []);
+  // Tage mit diesem Gericht sind wieder offen.
+  const freed = Object.fromEntries(takenDays().filter(d => mealPlan[d] === id).map(d => [d, false]));
+  if (Object.keys(freed).length) {
+    accepted = { ...accepted, ...freed };
+    store.saveMealPlan(me.coupleId, currentWeek, { accepted: freed }).catch(fail);
+  }
+  showOwn({ ...ownEntries, [id]: entry });
+  store.saveOwnRecipe(me.coupleId, id, entry).catch(fail);
+  rememberMeals({ [id]: { saved: false } });
+  openBookRecipe = null;
+  view = editing.from;
+  render();
+  window.scrollTo(0, 0);
+}
+
 const MEAL_DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 
 function renderCookbook() {
-  const all = RECIPES.filter(r => allowed(r, profiles()));
+  const all = allRecipes().filter(r => allowed(r, profiles()));
   const base = bookTab === "saved" ? savedRecipes() : all;
   const styles = Object.keys(STYLES).filter(k => base.some(r => r.style === k));
   if (!styles.includes(bookStyle)) bookStyle = "";
@@ -858,14 +1124,14 @@ function renderCookbook() {
     const info = mealInfo[r.id] ?? {};
     return `
       <article class="card meal" data-recipe="${r.id}">
-        ${r.photo && isOpen ? `<img class="meal-photo" src="${r.photo.file}" alt="Beispielbild: ${esc(r.title)}" loading="lazy" width="800" height="450">` : ""}
+        ${isOpen ? mealPhoto(r) : ""}
         <div class="meal-head">
-          ${isOpen && r.photo ? "" : r.photo ? `<img class="thumb" src="${r.photo.file}" alt="" loading="lazy" width="64" height="64">` : `<span class="emoji">${r.emoji}</span>`}
+          ${hasPhoto(r) ? (isOpen ? "" : thumb(r)) : `<span class="emoji">${r.emoji}</span>`}
           <button class="meal-title" data-open="${r.id}" aria-expanded="${isOpen}">
             ${r.cheat ? `<span>${cheatPill(r)}</span>` : ""}
             <b>${esc(r.title)}</b>
             <span class="muted small">${recipeFacts(r)}</span>
-            ${info.saved && info.by ? `<span class="muted small">Gespeichert von ${esc(info.by)}</span>` : ""}
+            ${info.saved && info.by && !r.own ? `<span class="muted small">Gespeichert von ${esc(info.by)}</span>` : ""}
             ${allowed(r, profiles()) ? "" : `<span class="muted small">⚠️ passt nicht mehr zum Quiz</span>`}
           </button>
           ${heartButton(r)}
@@ -873,13 +1139,11 @@ function renderCookbook() {
         ${isOpen ? `
           <div class="to-week">
             <select id="bookDay" aria-label="Tag auswählen">
-              ${MEAL_DAYS.map((name, i) => {
-                const now = accepted[i + 1] ? recipeById(mealPlan?.[i + 1]) : null;
-                return `<option value="${i + 1}" ${String(i + 1) === (openDays()[0] ?? "1") ? "selected" : ""}>${name}${now ? ` (statt ${esc(now.title)})` : ""}</option>`;
-              }).join("")}
+              ${dayOptions(openDays()[0] ?? "1")}
             </select>
             <button class="primary" id="bookPlan">Einplanen</button>
           </div>
+          ${adaptIngredients(r, profiles()).list.length ? `<button class="soft to-list" id="bookShop">Zutaten auf den Einkaufszettel</button>` : ""}
           ${recipeBody(r)}` : ""}
       </article>`;
   };
@@ -887,13 +1151,13 @@ function renderCookbook() {
     ? `<div class="card center"><strong>Nichts gefunden</strong>
       <p class="muted small">Kein gespeichertes Rezept${bookStyle ? ` unter „${esc(STYLES[bookStyle].label)}“` : ""} passt zu „${esc(query)}“.</p></div>`
     : `<div class="card center"><strong>Noch nichts gespeichert</strong>
-      <p class="muted small">Tippt bei einem Gericht auf das Herz. Dann findet ihr es hier wieder und könnt es jederzeit einplanen.</p></div>`;
+      <p class="muted small">Tippt bei einem Gericht auf das Herz. Dann findet ihr es hier wieder und könnt es jederzeit einplanen. Eigene Rezepte legt ihr oben mit dem Plus an.</p></div>`;
 
   // Das Suchfeld bleibt beim Neuzeichnen stehen, sonst geht beim Tippen die Tastatur zu.
   if (!document.getElementById("bookResults")) {
     $app.innerHTML = `
       <div id="bookBanner"></div>
-      <header class="top"><h1>Rezeptbuch</h1></header>
+      <header class="top"><h1>Rezeptbuch</h1>${PLUS_BUTTON}</header>
       <div class="segmented" id="bookTabs" role="group"></div>
       <div class="search" id="bookSearchRow">
         ${ICONS.search}
@@ -911,6 +1175,7 @@ function renderCookbook() {
     input.onkeydown = (e) => { if (e.key === "Enter") input.blur(); };
     document.getElementById("clearSearch").onclick = () => { input.value = ""; search(""); input.focus(); };
     document.getElementById("backFood").onclick = () => { view = "food"; render(); window.scrollTo(0, 0); };
+    document.getElementById("addRecipe").onclick = () => openRecipeForm();
   }
   document.getElementById("bookBanner").innerHTML = banner();
   document.getElementById("bookTabs").innerHTML = `
@@ -934,6 +1199,8 @@ function renderCookbook() {
     render();
     if (openBookRecipe) $app.querySelector(`[data-recipe="${openBookRecipe}"]`)?.scrollIntoView({ block: "start" });
   });
+  bindRecipeBody();
+  document.getElementById("bookShop")?.addEventListener("click", () => openFoodShop(openBookRecipe));
   document.getElementById("bookPlan")?.addEventListener("click", () => planRecipe(openBookRecipe, document.getElementById("bookDay").value));
   bindTabBar();
 }
@@ -1000,9 +1267,9 @@ function renderFood() {
     const isOpen = openRecipes.has(d);
     return `
       <article class="card meal ${accepted[d] ? "is-taken" : ""}" data-meal="${d}">
-        ${r.photo ? `<img class="meal-photo" src="${r.photo.file}" alt="Beispielbild: ${esc(r.title)}" loading="lazy" width="800" height="450" data-toggle="${d}">` : ""}
+        ${mealPhoto(r, `data-toggle="${d}"`)}
         <div class="meal-head">
-          ${r.photo ? "" : `<span class="emoji">${r.emoji}</span>`}
+          ${hasPhoto(r) ? "" : `<span class="emoji">${r.emoji}</span>`}
           <button class="meal-title" data-day="${d}" aria-expanded="${isOpen}">
             <span class="muted small">${name}${d === todayWd ? " · heute" : ""}${cheatPill(r)}</span>
             <b>${esc(r.title)}</b>
@@ -1032,6 +1299,7 @@ function renderFood() {
         <div class="muted small">Gesund, mit Cheat Day</div>
         <h1>Essen diese Woche</h1>
       </div>
+      ${PLUS_BUTTON}
     </header>
     ${quizCard}
     <button class="card book-link" id="openBook">
@@ -1058,7 +1326,9 @@ function renderFood() {
     ${tabBar()}`;
 
   document.getElementById("openBook").onclick = () => { view = "cookbook"; bookTab = savedRecipes().length ? "saved" : "all"; bookStyle = ""; bookQuery = ""; openBookRecipe = null; render(); window.scrollTo(0, 0); };
+  document.getElementById("addRecipe").onclick = () => openRecipeForm();
   bindHearts();
+  bindRecipeBody();
   document.getElementById("startQuiz")?.addEventListener("click", () => { view = "quiz"; render(); window.scrollTo(0, 0); });
   document.getElementById("cheatDay")?.addEventListener("change", (e) => setCheatDay(e.target.value));
   document.getElementById("newPlan").onclick = () => {
@@ -1075,7 +1345,7 @@ function renderFood() {
     render();
     store.saveMealPlan(me.coupleId, currentWeek, { days, accepted, shopped }, true).catch(fail);
   };
-  document.getElementById("toShop")?.addEventListener("click", () => { view = "food-shop"; have = {}; render(); window.scrollTo(0, 0); });
+  document.getElementById("toShop")?.addEventListener("click", () => openFoodShop());
   $app.querySelectorAll(".meal-title, .meal-photo").forEach(b => b.onclick = () => {
     const d = Number(b.dataset.day ?? b.dataset.toggle);
     openRecipes.has(d) ? openRecipes.delete(d) : openRecipes.add(d);
@@ -1162,55 +1432,77 @@ function renderQuiz() {
   bindTabBar();
 }
 
+/** Zutaten für den Einkauf durchgehen: für ein einzelnes Rezept oder für alles Ausgewählte der Woche. */
+function openFoodShop(id = null) {
+  shopOnly = id;
+  have = {};
+  view = "food-shop";
+  render();
+  window.scrollTo(0, 0);
+}
+
+/** Menge eines Eintrags auf dem Zettel, z. B. „Reis – 150 g“. Null, wenn es nicht um diese Zutat geht. */
+function listedAmount(text, name) {
+  if (text.toLowerCase() === name.toLowerCase()) return { amount: 0, unit: "" };
+  if (!text.toLowerCase().startsWith(`${name.toLowerCase()} – `)) return null;
+  const m = text.slice(name.length + 3).match(/^([\d.,]+) (.+)$/);
+  return m ? { amount: parseFloat(m[1].replace(",", ".")), unit: m[2] } : null;
+}
+
 function renderFoodShop() {
-  const days = daysToShop();
-  const list = shoppingFor(days.map(d => mealPlan[d]), profiles());
-  // Steht die Zutat schon offen auf dem Zettel? Dann wird die Menge dort erhöht.
-  const onList = (x) => items.find(i => !i.done
-    && (i.text.toLowerCase() === x.name.toLowerCase() || i.text.toLowerCase().startsWith(`${x.name.toLowerCase()} – `)));
+  const days = shopOnly ? takenDays().filter(d => mealPlan[d] === shopOnly) : daysToShop();
+  const ids = (shopOnly ? [shopOnly] : days.map(d => mealPlan[d])).filter(recipeById);
+  const list = shoppingFor(ids, profiles());
+  // Steht die Zutat schon offen auf dem Zettel? Dann wird die Menge dort erhöht, aber nur bei gleicher Einheit.
+  const onList = (x, all = items) => all.find(i => {
+    const old = i.done ? null : listedAmount(i.text, x.name);
+    return old && (!old.amount || !x.amount || old.unit === x.unit);
+  });
   for (const x of list) if (have[x.key] === undefined) have[x.key] = !!x.pantry;
   const toBuy = list.filter(x => !have[x.key]);
   $app.innerHTML = `
     ${banner()}
     <header class="top"><h1>Zutaten einkaufen</h1></header>
-    <p class="muted small">Für ${days.map(d => esc(recipeById(mealPlan[d]).title)).join(", ")}.</p>
+    <p class="muted small">Für ${ids.map(id => esc(recipeById(id).title)).join(", ")}.</p>
     <p class="muted small">Hake ab, was ihr schon zu Hause habt. Der Rest kommt auf euren gemeinsamen Einkaufszettel.</p>
     <ul class="list">
       ${list.map(x => `
         <li class="${have[x.key] ? "done" : ""}">
           <label>
-            <input type="checkbox" data-k="${x.key}" ${have[x.key] ? "checked" : ""}>
+            <input type="checkbox" data-k="${esc(x.key)}" ${have[x.key] ? "checked" : ""}>
             <span class="text">${esc(x.name)}</span>
           </label>
           <span class="muted small">${esc(amountText(x))}${onList(x) ? " · kommt dazu" : x.pantry ? " · Vorrat" : ""}</span>
         </li>`).join("")}
     </ul>
     <p class="muted small">Abgehakt = haben wir schon</p>
-    <button class="primary wide" id="addToList" ${days.length ? "" : "disabled"}>${toBuy.length
+    <button class="primary wide" id="addToList" ${ids.length ? "" : "disabled"}>${toBuy.length
       ? `${toBuy.length} ${toBuy.length === 1 ? "Sache" : "Sachen"} auf den Einkaufszettel` : "Fertig, wir haben alles da"}</button>
-    <button class="ghost" id="backFood">Zurück zum Plan</button>
+    <button class="ghost" id="backFood">${shopOnly ? "Nichts übernehmen" : "Zurück zum Plan"}</button>
     ${tabBar()}`;
   $app.querySelectorAll(".list input[type=checkbox]").forEach(cb => cb.onchange = () => {
     have[cb.dataset.k] = cb.checked;
     render();
   });
-  document.getElementById("backFood").onclick = () => { view = "food"; render(); };
+  document.getElementById("backFood").onclick = () => { view = shopOnly && !days.length ? "cookbook" : "food"; render(); window.scrollTo(0, 0); };
   document.getElementById("addToList").onclick = () => {
     const now = Date.now();
-    const changed = toBuy.map((x, n) => {
-      const old = onList(x);
-      const before = old?.text.slice(x.name.length).match(/^ – ([\d.,]+)/);
-      const amount = (x.amount || 0) + (before ? parseFloat(before[1].replace(",", ".")) : 0);
-      const label = amountText({ ...x, amount });
+    const changed = new Map();
+    let next = items;
+    toBuy.forEach((x, n) => {
+      const old = onList(x, next);
+      const before = old ? listedAmount(old.text, x.name) : { amount: 0, unit: "" };
+      const label = amountText({ amount: (x.amount || 0) + before.amount, unit: x.amount ? x.unit : before.unit });
       const text = `${x.name}${label ? ` – ${label}` : ""}`.slice(0, 80);
-      return old ? { ...old, text } : { id: randomId(12), text, done: false, by: me.name, at: now + n };
+      const item = old ? { ...old, text } : { id: randomId(12), text, done: false, by: me.name, at: now + n };
+      changed.set(item.id, item);
+      next = [...next.filter(i => i.id !== item.id), item];
     });
-    const ids = new Set(changed.map(i => i.id));
-    items = [...items.filter(i => !ids.has(i.id)), ...changed];
+    items = next;
     changed.forEach(it => store.addItem(me.coupleId, it).catch(fail));
     const marks = Object.fromEntries(days.map(d => [d, mealPlan[d]]));
     shopped = { ...shopped, ...marks };
-    store.saveMealPlan(me.coupleId, currentWeek, { shopped: marks }).catch(fail);
+    if (days.length) store.saveMealPlan(me.coupleId, currentWeek, { shopped: marks }).catch(fail);
     view = "shop";
     render();
     window.scrollTo(0, 0);
@@ -1718,7 +2010,7 @@ async function refreshApp() {
 const UPDATE_DOT = `<b class="dot" role="img" aria-label="Neue Version verfügbar"></b>`;
 const UPDATE_TITLE = "Neue Version verfügbar";
 const UPDATE_CHECK_MS = 15 * 60 * 1000;
-// Hier geht beim Neuladen nichts verloren. Quiz, Planeditor und Siri-Anleitung fehlen absichtlich.
+// Hier geht beim Neuladen nichts verloren. Quiz, Planeditor, Rezeptformular und Siri-Anleitung fehlen absichtlich.
 const RELOAD_VIEWS = ["today", "week", "food", "cookbook", "shop", "training", "settings"];
 let touchedAt = 0;
 
@@ -1915,6 +2207,9 @@ function endCouple() {
   pastVotes = [];
   activities = {};
   items = [];
+  showOwn({});
+  photoData.clear();
+  globalThis.caches?.delete(PHOTO_CACHE).catch(() => {});
   view = "today";
   render();
 }
@@ -1967,6 +2262,7 @@ function start() {
     render();
   }));
   unsub.push(store.watchMealInfo(me.coupleId, (r) => { mealInfo = r; render(); }));
+  unsub.push(store.watchOwnRecipes(me.coupleId, (r) => { showOwn(r); render(); }));
   unsub.push(store.watchWeights(me.coupleId, (w) => {
     weights = w;
     // Nicht neu zeichnen, während jemand gerade ein Gewicht eintippt.

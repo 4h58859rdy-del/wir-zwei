@@ -56,7 +56,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Rezeptbuch und Verlauf der Gerichte
+      // Rezeptbuch und Verlauf der Gerichte ("all"), eigene Rezepte ("own") und ihre Fotos ("photo-…")
       match /mealinfo/{doc} {
         allow read: if true;
         allow create, update: if request.resource.data.r is map
