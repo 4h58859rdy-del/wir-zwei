@@ -2,6 +2,7 @@ import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { linkFor } from "./links.js";
 import { FIGURES, figureFor } from "./figures.js";
+import { personalUrl, restoreUrl, parseLink, setManifest } from "./link.js";
 import * as geo from "./location.js";
 import * as siri from "./siri.js";
 import { GUIDE as siriGuide } from "./siri-guide.js";
@@ -18,7 +19,7 @@ const store = await createStore();
 // ------------------------------------------------------------------ Identität
 // Im echten Modus: localStorage. Im Testmodus: sessionStorage, damit jeder Tab
 // eine eigene Person ist. Zusätzlich steckt die Identität in der URL (#c=..&m=..),
-// weil iOS einer Web-App auf dem Home-Bildschirm einen eigenen Speicher gibt.
+// weil iOS einer Web-App auf dem Home-Bildschirm einen eigenen Speicher gibt (siehe link.js).
 const idStore = store.isLocal ? sessionStorage : localStorage;
 const KEY = "paar-identity";
 // Beendete Verbindungen. Ein altes Symbol auf dem Home-Bildschirm trägt sie noch in
@@ -31,8 +32,8 @@ function endedCouples() {
 
 function loadIdentity() {
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("c") && h.get("m") && h.get("n") && !endedCouples().includes(h.get("c"))) {
-    const id = { coupleId: h.get("c"), memberId: h.get("m"), name: h.get("n") };
+  const id = parseLink(location.hash);
+  if (id && (h.get("r") || !endedCouples().includes(id.coupleId))) {
     saveIdentity(id);
     return id;
   }
@@ -49,8 +50,8 @@ function saveIdentity(id) {
   if (id.coupleId) idStore.setItem(ENDED_KEY, JSON.stringify(endedCouples().filter(c => c !== id.coupleId)));
   // Identität in die Adresse schreiben, damit "Zum Home-Bildschirm" sie mitnimmt.
   if (id.coupleId && id.memberId && id.name) {
-    const h = new URLSearchParams({ c: id.coupleId, m: id.memberId, n: id.name });
-    history.replaceState(null, "", `#${h}`);
+    history.replaceState(null, "", personalUrl(id));
+    if (setManifest(id)) location.reload();
   }
 }
 
@@ -203,7 +204,9 @@ function renderWelcome() {
         <input id="name" placeholder="Dein Vorname" autocomplete="given-name" maxlength="30" required>
         <button class="primary">${pendingJoin ? "Verbinden" : "Los geht's"}</button>
       </form>
+      ${pendingJoin ? "" : restoreBox()}
     </section>`;
+  bindRestoreBox();
   $app.querySelectorAll(".figure").forEach(b => b.onclick = () => {
     $app.querySelectorAll(".figure").forEach(x => x.classList.toggle("picked", x === b));
     document.getElementById("name").value = b.dataset.name;
@@ -220,6 +223,47 @@ function renderWelcome() {
       render();
     }
   };
+}
+
+// Wer schon verbunden war, holt sich dasselbe Paar zurück, statt ein neues anzulegen.
+// An der Paar-ID hängen alle Daten und außerdem Siri und Alexa.
+function restoreBox() {
+  return `
+    <form id="restoreForm" class="card restore">
+      <strong>Schon verbunden gewesen?</strong>
+      <p class="muted small">Hol dir den Link in der App unter <b>Mehr</b>, in Safari oder auf dem Handy deines Schatzes, und füge ihn hier ein. Alle Daten sind dann wieder da.</p>
+      <input id="restoreLink" placeholder="Link einfügen" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link einfügen" required>
+      <button class="soft">Verbindung wiederherstellen</button>
+      <p id="restoreNote" class="muted small" role="status"></p>
+    </form>`;
+}
+
+function bindRestoreBox() {
+  const form = document.getElementById("restoreForm");
+  if (!form) return;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const id = parseLink(document.getElementById("restoreLink").value);
+    if (!id) {
+      document.getElementById("restoreNote").textContent = "Das ist nicht der richtige Link. Er steht unter „Mehr“ bei „Verbindung wiederherstellen“.";
+      return;
+    }
+    me = id;
+    saveIdentity(me);
+    errorText = "";
+    start();
+  };
+}
+
+async function copyLink(button, url) {
+  const label = button.textContent;
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = "Kopiert ✓";
+    setTimeout(() => { button.textContent = label; }, 2000);
+  } catch {
+    prompt("Link kopieren:", url);
+  }
 }
 
 async function join(coupleId) {
@@ -245,7 +289,9 @@ function renderPairing() {
       <h1>Hallo ${esc(me.name)} 👋</h1>
       <p class="muted">Verbinde dich mit deinem Schatz. Du erstellst einen QR-Code, dein Schatz scannt ihn mit der iPhone-Kamera. Das macht ihr nur einmal.</p>
       <button class="primary" id="create">QR-Code erstellen</button>
+      ${restoreBox()}
     </section>`;
+  bindRestoreBox();
   document.getElementById("create").onclick = async (e) => {
     e.target.disabled = true;
     try {
@@ -1455,6 +1501,12 @@ function renderSettings() {
         <strong>Auf den Home-Bildschirm legen</strong>
         <p class="muted small">In Safari unten auf <b>Teilen</b> tippen, dann <b>„Zum Home-Bildschirm“</b>. Danach öffnet sich die App wie eine normale App und bleibt verbunden.</p>
       </div>
+      <div class="card">
+        <strong>Verbindung wiederherstellen</strong>
+        <p class="muted small">Fragt die App auf einem Handy wieder nach dem Namen? Dann dort den passenden Link einfügen. Es bleibt dieselbe Verbindung, mit allen Daten. Die Links nur untereinander teilen.</p>
+        <button id="copyMine" class="soft">Meinen Link kopieren</button>
+        <button id="copyTheirs" class="soft">Link für ${esc(p.name)} kopieren</button>
+      </div>
       <button id="unpair" class="danger">Verbindung trennen</button>
     </section>
     ${tabBar()}`;
@@ -1462,6 +1514,9 @@ function renderSettings() {
   document.getElementById("locToggle").onchange = (e) => setSharing(e.target.checked);
   document.getElementById("refreshApp").onclick = refreshApp;
   document.getElementById("openSiri").onclick = () => openSiriStep(loadSiriStep() ?? 0);
+  document.getElementById("copyMine").onclick = (e) => copyLink(e.target, restoreUrl(me));
+  document.getElementById("copyTheirs").onclick = (e) =>
+    copyLink(e.target, restoreUrl({ coupleId: me.coupleId, memberId: p.id, name: p.name }));
   document.getElementById("unpair").onclick = () => {
     if (!confirm("Wirklich trennen? Ihr müsst euch danach neu verbinden.")) return;
     if (sharingLocation) setSharing(false);
@@ -1653,6 +1708,7 @@ function endCouple() {
   me = { name: me.name, memberId: me.memberId };
   idStore.setItem(KEY, JSON.stringify(me));
   history.replaceState(null, "", location.pathname);
+  setManifest(null);
   members = null;
   votes = [];
   items = [];
