@@ -22,6 +22,8 @@ const voteId = (v) => `${v.day}_${v.suggestionId}_${v.memberId}`;
 
 export class PairError extends Error {}
 
+const FULL = "Dieses Paar hat schon zwei Mitglieder. Warst du schon dabei? Dann nimm deinen Link: auf dem anderen Handy unter „Mehr“ bei „Verbindung wiederherstellen“.";
+
 // ---------------------------------------------------------------- Firebase
 
 class FirebaseStore {
@@ -48,7 +50,7 @@ class FirebaseStore {
       if (!snap.exists()) throw new PairError("Dieser QR-Code ist ungültig oder abgelaufen.");
       const members = snap.data().members || {};
       if (members[me.id]) return;
-      if (Object.keys(members).length >= 2) throw new PairError("Dieses Paar hat schon zwei Mitglieder.");
+      if (Object.keys(members).length >= 2) throw new PairError(FULL);
       tx.update(ref, { [`members.${me.id}`]: me.name });
     });
   }
@@ -243,7 +245,7 @@ class LocalStore {
     const c = db.couples[coupleId];
     if (!c) throw new PairError("Dieser QR-Code ist ungültig oder abgelaufen.");
     if (c.members[me.id]) return;
-    if (Object.keys(c.members).length >= 2) throw new PairError("Dieses Paar hat schon zwei Mitglieder.");
+    if (Object.keys(c.members).length >= 2) throw new PairError(FULL);
     c.members[me.id] = me.name;
     this.write(db);
   }

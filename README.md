@@ -20,6 +20,7 @@ Eine Web-App, die ihr auf beiden iPhones wie eine normale App auf den Home-Bilds
 - **Gemeinsamer Einkaufszettel:** hinzufügen, abhaken, löschen. Änderungen erscheinen sofort auf dem anderen Handy.
 - **Einkaufszettel mit Siri:** „Hey Siri, Einkaufszettel“, Siri fragt „Was fehlt?“, die Antwort landet auf dem Zettel. Dafür baut jede Person einmal einen Kurzbefehl auf dem eigenen iPhone, die bebilderte Anleitung führt Schritt für Schritt durch und steht im Tab *Mehr* (Texte und Bilder in `siri-guide.js`, Adresse und Inhalt in `siri.js`). Der Kurzbefehl enthält die Paar-ID, also nicht öffentlich teilen.
 - **App aktualisieren:** Vom Home-Bildschirm aus gibt es kein Neuladen, dafür den Knopf „Jetzt aktualisieren“ im Tab *Mehr*. Er holt die neueste Version, Verbindung und Daten bleiben erhalten.
+- **Verbindung wiederherstellen:** Fragt ein Handy wieder nach dem Namen, kopiert man in der App unter *Mehr* den Link für diese Person (in Safari oder auf dem anderen Handy) und fügt ihn dort ein. Paar-ID und Daten bleiben dieselben, Siri und Alexa laufen weiter. Neu koppeln würde ein leeres Paar mit neuer ID anlegen.
 - Live-Synchronisierung, funktioniert offline (zeigt dann den letzten Stand).
 
 ## Was kostenlos ist und warum
@@ -74,7 +75,7 @@ firebase deploy
 ### 4. Auf beiden iPhones einrichten
 1. **iPhone 1:** Adresse in **Safari** öffnen, Namen eingeben, **QR-Code erstellen**.
 2. **iPhone 2:** Kamera-App öffnen, auf den QR-Code halten, Link antippen, Namen eingeben. Beide Handys springen auf „Heute“.
-3. **Auf beiden:** In Safari unten **Teilen** › **„Zum Home-Bildschirm“**. Erst *nach* dem Koppeln machen, dann nimmt die Home-Bildschirm-App die Verbindung mit.
+3. **Auf beiden:** In Safari unten **Teilen** › **„Zum Home-Bildschirm“**. Erst *nach* dem Koppeln machen, dann nimmt die Home-Bildschirm-App die Verbindung mit (sie steht in der Startadresse des Symbols, siehe `link.js`).
 
 ## Annahmen und Grenzen
 
@@ -93,8 +94,9 @@ siri.js               Adresse und Text für den Siri-Kurzbefehl
 siri-guide.js         Bebilderte Anleitung für den Siri-Kurzbefehl
 suggestions.js        Vorschlagskatalog und Tagesauswahl
 links.js              Weblink zu jedem Vorschlag
+link.js               Persönliche Links und Manifest für den Home-Bildschirm
 firebase-config.js    Werte des Firebase-Projekts
 firestore.rules       Sicherheitsregeln für die Datenbank
-styles.css, manifest.webmanifest, sw.js, icon-*.png
+styles.css, sw.js, icon-*.png
 vendor/               QR-Code-Bibliothek und Firebase-SDK (lokal, kein CDN nötig)
 ```

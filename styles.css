@@ -431,3 +431,8 @@ a.button.soft { background: var(--accent-soft); color: var(--accent); font-weigh
 .m-opt .m-blue { order: 2; }
 .m-opt .tap + *, .m-opt { align-items: center; }
 @media (max-width: 350px) { .mock { font-size: 13px; padding: 9px; } }
+
+/* Verbindung wiederherstellen */
+.restore { margin-top: 32px; text-align: left; }
+.restore input { width: 100%; margin: 4px 0 8px; }
+#copyMine, #copyTheirs { display: block; }
