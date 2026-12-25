@@ -1,9 +1,9 @@
 // Minimaler Service Worker: hält die App-Dateien offline bereit.
 // Die Daten selbst kommen live aus Firebase.
 // Die Nummer bei jeder Veröffentlichung erhöhen: Daran erkennt die App, dass es ein Update gibt.
-const CACHE = "wir-zwei-v36";
+const CACHE = "wir-zwei-v37";
 const PHOTOS = "wir-zwei-fotos";   // eure Rezeptfotos (siehe app.js), bleiben bei Updates erhalten
-const FILES = ["./", "index.html", "styles.css", "app.js", "store.js", "suggestions.js", "week.js", "links.js", "link.js",
+const FILES = ["./", "index.html", "styles.css", "app.js", "store.js", "suggestions.js", "week.js", "push.js", "links.js", "link.js",
   "firebase-config.js", "vendor/qrcode.js", "vendor/firebase.js", "figures.js", "location.js", "siri.js", "siri-guide.js", "training.js", "trainingquiz.js", "exercise-images.js", "recipes.js", "own-recipes.js", "cooking.js", "cooking2.js", "cooking-cheat.js", "photos.js", "figures/lena.png", "figures/florian.png", "icon-180.png", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -56,4 +56,21 @@ self.addEventListener("fetch", (e) => {
       return res;
     }).catch(() => fromCache(e.request))
   );
+});
+
+// Mitteilungen, siehe cloudflare/worker.js. Safari verlangt, dass jede sofort angezeigt wird.
+self.addEventListener("push", (e) => {
+  const { title, body } = e.data.json();
+  e.waitUntil(self.registration.showNotification(title, { body, icon: "icon-192.png", tag: "matches" }));
+});
+
+// Antippen öffnet den Wochenplan, auch wenn die App schon offen ist.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const [app] = await self.clients.matchAll({ type: "window" });
+    if (!app) return self.clients.openWindow("./#ansicht=week");
+    app.postMessage({ view: "week" });
+    return app.focus();
+  })());
 });

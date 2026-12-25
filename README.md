@@ -83,7 +83,7 @@ firebase deploy
 ## Annahmen und Grenzen
 
 - **Sicherheit:** Die Paar-ID im QR-Code ist ein 24-stelliger Zufallsschlüssel. Wer ihn nicht hat, kommt nicht an eure Daten, und niemand kann eine Liste aller Paare abrufen. Es gibt aber keine Passwörter. Den QR-Code also nicht öffentlich posten. Gespeichert werden Vornamen, Stimmen, Einkaufszettel, Trainings- und Essenspläne, Gewichte und Essensvorlieben (auch Unverträglichkeiten), eigene Rezepte und deren Fotos. Der Standort kommt nur dazu, wenn man ihn einschaltet, grob gerundet und ohne Verlauf.
-- **Keine Push-Mitteilungen** in Version 1. Auf dem iPhone bräuchte das einen kleinen Server. Die App aktualisiert sich live, solange sie offen ist.
+- **Mitteilungen** gibt es bisher nur für Matches ohne Tag: um 18 Uhr, so viele Tage nach dem Match, wie unter „Mehr“ eingestellt (Standard 2, 0 = aus), je Match einmal. Auf dem iPhone nur in der App vom Home-Bildschirm, ab iOS 16.4. Verschickt werden sie vom kostenlosen Cloudflare-Worker, der auch Alexa bedient (`cloudflare/worker.js`, Einrichtung steht oben in der Datei). Nach einem neuen Koppeln dort `PAAR_ID` erneuern und die Mitteilungen wieder einschalten.
 - **Vorschläge** kommen aus einer festen Liste (73 Ideen: 60 allgemeine, 13 aus eurer Gegend; pro Tag 1 aus der Gegend + 2 allgemeine). Öffnungszeiten vorher kurz prüfen. KI-Vorschläge aus aktuellen Web-Trends sind der nächste Schritt.
 - Getestet mit zwei getrennten Chrome-Browsern an der echten Datenbank (Kopplung, Abstimmung, Match, Entfernung, Einkaufszettel, Trainingsplan, dritte Person wird abgelehnt). Auf echten iPhones noch nicht getestet.
 
@@ -96,6 +96,7 @@ store.js              Datenspeicher (Firebase oder Testmodus)
 siri.js               Adresse und Text für den Siri-Kurzbefehl
 siri-guide.js         Bebilderte Anleitung für den Siri-Kurzbefehl
 suggestions.js        Vorschlagskatalog und Tagesauswahl
+push.js               Mitteilungen auf diesem Handy ein- und ausschalten
 week.js               Wochenplan aus den Matches, Ziehen auf die Tage
 own-recipes.js        Eigene Rezepte: Zutaten lesen, Fotos verkleinern
 links.js              Weblink zu jedem Vorschlag
@@ -103,5 +104,6 @@ link.js               Persönliche Links und Manifest für den Home-Bildschirm
 firebase-config.js    Werte des Firebase-Projekts
 firestore.rules       Sicherheitsregeln für die Datenbank
 styles.css, sw.js, icon-*.png
+cloudflare/worker.js  Programm bei Cloudflare: Alexa und Mitteilungen
 vendor/               QR-Code-Bibliothek und Firebase-SDK (lokal, kein CDN nötig)
 ```
