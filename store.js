@@ -3,7 +3,7 @@
 //  - LocalStore: Testmodus im Browser, zwei Tabs synchronisieren sich gegenseitig
 //
 // Datenmodell:
-//  couples/{coupleId}                      { members: { memberId: name }, createdAt, shuffles, activities }
+//  couples/{coupleId}                      { members: { memberId: name }, createdAt, shuffles, activities, push }
 //  couples/{coupleId}/votes/{day_sid_mid}  { day, suggestionId, memberId, name, value (1|0) }
 //  couples/{coupleId}/items/{itemId}       { text, done, by, at }   (Einkaufszettel)
 //
@@ -63,12 +63,12 @@ class FirebaseStore {
     });
   }
 
-  // cb bekommt { members, shuffles, activities } oder null (Paar gibt es nicht).
+  // cb bekommt { members, shuffles, activities, push } oder null (Paar gibt es nicht).
   // offline() kommt, wenn der Server nicht antwortet und nichts zwischengespeichert ist.
   watchCouple(coupleId, cb, offline = () => {}) {
     return this.fb.onSnapshot(this.fb.doc(this.db, "couples", coupleId), { includeMetadataChanges: true },
       (snap) => {
-        if (snap.exists()) cb({ members: snap.data().members || {}, shuffles: snap.data().shuffles || {}, activities: snap.data().activities || {} });
+        if (snap.exists()) cb({ members: snap.data().members || {}, shuffles: snap.data().shuffles || {}, activities: snap.data().activities || {}, push: snap.data().push || {} });
         else if (snap.metadata.fromCache) offline();
         else cb(null);
       },
@@ -84,6 +84,11 @@ class FirebaseStore {
   // reichen die vorhandenen Sicherheitsregeln.
   async setActivity(coupleId, suggestionId, entry) {
     await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId), { [`activities.${suggestionId}`]: entry });
+  }
+
+  // Mitteilungen: push.{memberId} = { endpoint, p256dh, auth, days }, siehe push.js. null meldet ab.
+  async setPush(coupleId, memberId, phone) {
+    await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId), { [`push.${memberId}`]: phone });
   }
 
   async setVote(coupleId, vote) {
@@ -291,7 +296,7 @@ class LocalStore {
   watchCouple(coupleId, cb) {
     return this.listen(() => {
       const c = this.read().couples[coupleId];
-      cb(c ? { members: c.members, shuffles: c.shuffles ?? {}, activities: c.activities ?? {} } : null);
+      cb(c ? { members: c.members, shuffles: c.shuffles ?? {}, activities: c.activities ?? {}, push: c.push ?? {} } : null);
     });
   }
 
@@ -308,6 +313,14 @@ class LocalStore {
     const c = db.couples[coupleId];
     if (!c) return;
     c.activities = { ...(c.activities ?? {}), [suggestionId]: entry };
+    this.write(db);
+  }
+
+  async setPush(coupleId, memberId, phone) {
+    const db = this.read();
+    const c = db.couples[coupleId];
+    if (!c) return;
+    c.push = { ...(c.push ?? {}), [memberId]: phone };
     this.write(db);
   }
 

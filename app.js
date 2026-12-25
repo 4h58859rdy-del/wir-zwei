@@ -6,6 +6,7 @@ import { FIGURES, figureFor } from "./figures.js";
 import { personalUrl, restoreUrl, parseLink, setManifest } from "./link.js";
 import * as geo from "./location.js";
 import * as siri from "./siri.js";
+import * as mitteilungen from "./push.js";
 import { GUIDE as siriGuide } from "./siri-guide.js";
 import { ING, STYLES, allRecipes, setOwnRecipes, matchesSearch, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
@@ -57,6 +58,8 @@ function saveIdentity(id) {
   }
 }
 
+// Aus einer Mitteilung geöffnet (sw.js). Vor loadIdentity lesen, das schreibt die Adresse um.
+const askedView = new URLSearchParams(location.hash.slice(1)).get("ansicht");
 let me = loadIdentity();
 const pendingJoin = new URLSearchParams(location.hash.slice(1)).get("join");
 
@@ -67,6 +70,10 @@ let votes = [];
 let items = [];
 let pastVotes = [];             // alle Stimmen vor heute
 let activities = {};           // Wochenplan je Idee, siehe week.js
+let push = {};                 // angemeldete Handys, siehe push.js
+let pushHere = null;           // Adresse dieses Handys für Mitteilungen
+let pushBusy = false;
+let pushNote = "";
 let dragging = false;          // gerade wird eine Aktivität gezogen
 let allOpen = false;           // Wochenplan: auch ältere offene Matches zeigen
 let prefs = NO_PREFS;          // gelernt aus allen Stimmen vor heute
@@ -198,6 +205,7 @@ function bindTabBar() {
   $app.querySelectorAll(".tabbar button").forEach(b => b.onclick = () => {
     view = b.dataset.view;
     render();
+    if (view === "settings") checkPush();
     window.scrollTo(0, 0);
   });
 }
@@ -729,6 +737,78 @@ async function setSharing(on) {
     locations = rest;
     try { await store.setLocation(me.coupleId, me.memberId, null); } catch (err) { console.error(err); }
   }
+  render();
+}
+
+// ------------------------------------------------------------------ Mitteilungen
+
+const pushOn = () => !!pushHere && push[me.memberId]?.endpoint === pushHere;
+
+const pushDays = () => push[me.memberId]?.days ?? mitteilungen.DEFAULT_DAYS;
+
+function stepPushDays(step) {
+  const days = pushDays() + step;
+  if (days < 1) return setPush(false);
+  push = { ...push, [me.memberId]: { ...push[me.memberId], days } };
+  render();
+  store.setPush(me.coupleId, me.memberId, push[me.memberId]).catch(fail);
+}
+
+function pushCard() {
+  if (store.isLocal) return "";
+  const text = "Du bekommst um 18 Uhr eine Mitteilung, wenn ein Match noch auf keinem Tag im Wochenplan liegt. Jede Person schaltet das auf dem eigenen Handy selbst ein.";
+  if (!mitteilungen.supported()) return `<div class="card">
+    <strong>An Matches erinnern</strong>
+    <p class="muted small">${text} Auf dem iPhone geht das nur in der App vom Home-Bildschirm.</p>
+  </div>`;
+  return `<div class="card">
+    <label class="switch-row">
+      <span><strong>An Matches erinnern</strong></span>
+      <input type="checkbox" id="pushToggle" ${pushOn() ? "checked" : ""} ${pushBusy ? "disabled" : ""}>
+    </label>
+    ${pushOn() ? `<div class="stepper" role="group" aria-label="Tage bis zur Mitteilung">
+      <button data-step="-1" aria-label="Weniger Tage">−</button>
+      <span aria-live="polite">nach <b>${pushDays()}</b> ${pushDays() === 1 ? "Tag" : "Tagen"}</span>
+      <button data-step="1" aria-label="Mehr Tage" ${pushDays() >= mitteilungen.MAX_DAYS ? "disabled" : ""}>+</button>
+    </div>` : ""}
+    <p class="muted small">${text} Bei 0 Tagen ist die Erinnerung aus.</p>
+    <p class="muted small" role="status">${esc(pushNote)}</p>
+  </div>`;
+}
+
+/** Beim Öffnen von „Mehr“: Schlüssel holen und nachsehen, ob dieses Handy angemeldet ist. */
+async function checkPush() {
+  if (store.isLocal || !mitteilungen.supported()) return;
+  mitteilungen.prepare().catch(console.error);   // klappt es nicht, meldet es das Einschalten
+  pushHere = await mitteilungen.endpoint();
+  if (view === "settings") render();
+}
+
+async function setPush(on) {
+  const { coupleId, memberId } = me;
+  pushBusy = true;
+  pushNote = on ? "Wird eingeschaltet …" : "";
+  try {
+    // Zuerst anmelden, ohne vorher neu zu zeichnen oder zu warten: Safari verlangt es direkt nach dem Antippen.
+    const phone = on ? { ...await mitteilungen.subscribe(), days: mitteilungen.DEFAULT_DAYS } : null;
+    if (!on) await mitteilungen.unsubscribe();
+    pushHere = phone?.endpoint ?? null;
+    await store.setPush(coupleId, memberId, phone);
+    if (on) {
+      await mitteilungen.sendTest({ coupleId, memberId });
+      pushNote = "✓ Eingeschaltet. Gleich kommt eine Probe-Mitteilung.";
+    }
+  } catch (err) {
+    console.error(err);
+    // Halb eingeschaltet hieße: Der Schalter steht auf an, aber es kommt nie etwas.
+    if (on && pushHere) {
+      pushHere = null;
+      mitteilungen.unsubscribe().catch(console.error);
+      store.setPush(coupleId, memberId, null).catch(console.error);
+    }
+    pushNote = err instanceof mitteilungen.PushError ? err.message : "Das hat nicht geklappt. Versuch es gleich noch einmal.";
+  }
+  pushBusy = false;
   render();
 }
 
@@ -1922,6 +2002,7 @@ function renderSettings() {
         <p id="version" class="muted small"></p>
       </div>
       ${locationCard()}
+      ${pushCard()}
       <div class="card">
         <strong>Einkaufszettel mit Siri</strong>
         <p class="muted small">„Hey Siri, ${siri.SHORTCUT_NAME}“ sagen, Siri fragt „Was fehlt?“, du antwortest zum Beispiel „Klopapier“, und es steht auf eurem Zettel.</p>
@@ -1943,6 +2024,8 @@ function renderSettings() {
     ${tabBar()}`;
   bindTabBar();
   document.getElementById("locToggle").onchange = (e) => setSharing(e.target.checked);
+  document.getElementById("pushToggle")?.addEventListener("change", (e) => setPush(e.target.checked));
+  $app.querySelectorAll("[data-step]").forEach(b => b.onclick = () => stepPushDays(Number(b.dataset.step)));
   document.getElementById("refreshApp").onclick = refreshApp;
   showVersion();
   document.getElementById("openSiri").onclick = () => openSiriStep(loadSiriStep() ?? 0);
@@ -1952,6 +2035,7 @@ function renderSettings() {
   document.getElementById("unpair").onclick = () => {
     if (!confirm("Wirklich trennen? Ihr müsst euch danach neu verbinden.")) return;
     if (sharingLocation) setSharing(false);
+    if (pushOn()) setPush(false);
     endCouple();
   };
 }
@@ -2206,6 +2290,8 @@ function endCouple() {
   votes = [];
   pastVotes = [];
   activities = {};
+  push = {};
+  pushNote = "";
   items = [];
   showOwn({});
   photoData.clear();
@@ -2237,6 +2323,7 @@ function start() {
     members = c.members;
     shuffles = c.shuffles ?? {};
     activities = c.activities ?? {};
+    push = c.push ?? {};
     render();
   }, () => {
     errorText = OFFLINE;
@@ -2307,15 +2394,21 @@ if (pendingJoin && me.name && me.memberId && me.coupleId !== pendingJoin) {
   await join(pendingJoin);
 } else if (me.coupleId) {
   siriStep = loadSiriStep() ?? 0;
-  if (justRefreshed) view = "settings";
+  if (askedView === "week") view = "week";
+  else if (justRefreshed) view = "settings";
   else if (RELOAD_VIEWS.includes(resumeView)) view = resumeView;
   else if (siriStep) view = "siri";   // mitten in der Anleitung: dort weitermachen
   start();
+  if (view === "settings") checkPush();
 } else {
   render();
 }
 
 if ("serviceWorker" in navigator && !store.isLocal) {
+  // Mitteilung angetippt, während die App offen ist. Aus einem Formular wird niemand herausgerissen.
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data?.view === "week" && RELOAD_VIEWS.includes(view)) openTodayView("week");
+  });
   navigator.serviceWorker.register("./sw.js").catch(() => {});
   document.addEventListener("pointerdown", () => { touchedAt = Date.now(); }, true);
   document.addEventListener("visibilitychange", () => {
