@@ -1,6 +1,7 @@
 import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { linkFor } from "./links.js";
+import { weekPlan, dayLabel, makeDraggable } from "./week.js";
 import { FIGURES, figureFor } from "./figures.js";
 import { personalUrl, restoreUrl, parseLink, setManifest } from "./link.js";
 import * as geo from "./location.js";
@@ -63,6 +64,10 @@ let members = null;           // { memberId: name } oder null
 let loadedCouple = null;      // Paar-ID, zu der die Datenbank schon geantwortet hat
 let votes = [];
 let items = [];
+let pastVotes = [];             // alle Stimmen vor heute
+let activities = {};           // Wochenplan je Idee, siehe week.js
+let dragging = false;          // gerade wird eine Aktivität gezogen
+let allOpen = false;           // Wochenplan: auch ältere offene Matches zeigen
 let prefs = NO_PREFS;          // gelernt aus allen Stimmen vor heute
 let locations = {};            // { memberId: { lat, lng, at } }, grob gerundet
 let sharingLocation = false;   // nur dieses Handy, siehe loadSharing()
@@ -85,7 +90,7 @@ let openBookRecipe = null;     // im Rezeptbuch aufgeklapptes Rezept
 let openRecipes = new Set();
 let have = {};                 // Einkaufsliste aus dem Plan: { key: true } = haben wir schon              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
-let view = "today";           // "today" | "shop" | "settings"
+let view = "today";           // "today" | "week" | "shop" | "settings"
 let today = dayKey();
 let unsub = [];
 let errorText = "";
@@ -119,6 +124,7 @@ function joinUrl(coupleId) {
 // ------------------------------------------------------------------ Ansichten
 
 function render() {
+  if (dragging) return;         // sonst verschwindet die Zeile unter dem Finger, danach wird neu gezeichnet
   if (!me.name) return renderWelcome();
   if (!me.coupleId) return renderPairing();
   if (loadedCouple !== me.coupleId) return renderConnecting();
@@ -128,6 +134,7 @@ function render() {
     if (!document.getElementById("siriSteps")) renderSiri();
     return;
   }
+  if (view === "week") return renderWeek();
   if (view === "shop") return renderShopping();
   if (view === "training") return renderTraining();
   if (view === "food") return renderFood();
@@ -161,6 +168,7 @@ const ICONS = {
   shuffle: svg('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21M3 17h3.5c1.6 0 2.8-1.3 3.9-3M14 10c1-1.7 2.2-3 3.5-3H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>'),
   link: svg('<path d="M9 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V15M13.5 4H20v6.5M20 4l-9 9"/>'),
   search: svg('<circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.6 15.6 4.6 4.6"/>'),
+  grip: svg('<path d="M5 9h14M5 15h14"/>'),
   more: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/>'),
 };
 
@@ -168,7 +176,7 @@ function tabBar() {
   const open = items.filter(i => !i.done).length;
   return `
     <nav class="tabbar">
-      <button data-view="today" class="${view === "today" ? "on" : ""}">${ICONS.today}<span>Heute</span></button>
+      <button data-view="today" class="${["today", "week"].includes(view) ? "on" : ""}">${ICONS.today}<span>Heute</span></button>
       <button data-view="food" class="${["food", "quiz", "food-shop", "cookbook"].includes(view) ? "on" : ""}">${ICONS.food}<span>Essen</span></button>
       <button data-view="shop" class="${view === "shop" ? "on" : ""}">${ICONS.shop}${open ? `<b class="badge">${open}</b>` : ""}<span>Einkauf</span></button>
       <button data-view="training" class="${["training", "plan-edit", "plan-quiz", "plan-result"].includes(view) ? "on" : ""}">${ICONS.training}<span>Training</span></button>
@@ -373,12 +381,14 @@ function renderToday() {
         <h1>Heute für euch</h1>
       </div>
     </header>
+    ${todaySwitch()}
     ${distanceWidget(p)}
     ${matches.length ? `
       <div class="match-banner">
         ${duo(me.name, p.name, "on-banner")}
         <strong>🎉 Ihr habt ein Match!</strong>
         <div>${matches.map(m => esc(m.s.title)).join(" · ")}</div>
+        <button id="planMatch">In den Wochenplan</button>
       </div>` : ""}
     ${list.map(r => `
       <article class="card ${r.match ? "is-match" : ""}">
@@ -405,8 +415,125 @@ function renderToday() {
   $app.querySelectorAll(".votes button").forEach(b => b.onclick = () =>
     vote(b.dataset.sid, Number(b.dataset.v)));
   document.getElementById("reshuffle").onclick = reshuffle;
+  document.getElementById("planMatch")?.addEventListener("click", () => openTodayView("week"));
+  bindTodaySwitch();
   bindDistance();
   bindTabBar();
+}
+
+function openTodayView(to) {
+  view = to;
+  allOpen = false;
+  render();
+  window.scrollTo(0, 0);
+}
+
+/** Umschalter zwischen den Vorschlägen von heute und dem Wochenplan. */
+function todaySwitch() {
+  const tab = (to, label) => `<button data-today="${to}" class="${view === to ? "on" : ""}" aria-pressed="${view === to}">${label}</button>`;
+  return `<div class="segmented" role="group">${tab("today", "Vorschläge")}${tab("week", "Wochenplan")}</div>`;
+}
+const bindTodaySwitch = () => $app.querySelectorAll("[data-today]").forEach(b => b.onclick = () => openTodayView(b.dataset.today));
+
+const OPEN_SHOWN = 6;
+
+function renderWeek() {
+  const { open, days, nextMonday } = weekPlan([...pastVotes, ...votes], activities, today);
+  const row = (a, sub = "") => `
+    <div class="act ${a.done ? "is-done" : ""}" data-act="${a.s.id}">
+      ${a.on ? `<button class="act-check" role="checkbox" aria-checked="${a.done}" aria-label="${esc(a.s.title)} erledigt"></button>` : ""}
+      <button class="act-title"><span class="act-emoji">${a.s.emoji}</span><span><b>${esc(a.s.title)}</b>${sub ? `<span class="muted small">${sub}</span>` : ""}</span></button>
+      <button class="grip" aria-label="${esc(a.s.title)} verschieben">${ICONS.grip}</button>
+    </div>`;
+  const shown = allOpen ? open : open.slice(0, OPEN_SHOWN);
+  const dayRow = ({ day, past, items: acts }) => `
+    ${day === nextMonday ? `<h2 class="section">Nächste Woche</h2>` : ""}
+    <section class="card plan-day ${day === today ? "is-today" : ""} ${past ? "past" : ""}" ${past ? "" : `data-drop="${day}"`} data-day="${day}">
+      <h3>${dayLabel(day)}${day === today ? " · heute" : ""}</h3>
+      ${acts.map(a => row(a)).join("")}
+    </section>`;
+  const nothing = !open.length && !days.some(d => d.items.length);
+
+  $app.innerHTML = `
+    ${banner()}
+    <header class="top">
+      <div>
+        <div class="muted small">Eure Matches</div>
+        <h1>Wochenplan</h1>
+      </div>
+    </header>
+    ${todaySwitch()}
+    ${nothing ? `
+      <div class="card empty">${duo(me.name, partner().name)}
+        <p><strong>Noch keine Matches</strong></p>
+        <p class="muted small">Sagt beide Ja zu einem Vorschlag. Dann erscheint er hier und ihr könnt ihn auf einen Tag legen.</p>
+      </div>` : `
+      <p class="muted small">Zieht eine Aktivität am Griff auf einen Tag, oder tippt sie an und wählt den Tag aus.</p>
+      <section class="card plan-day open-acts" data-drop="">
+        <h3>Noch ohne Tag</h3>
+        ${shown.map(a => row(a, a.was ? `war geplant: ${dayLabel(a.was, true)}` : `Match vom ${dayLabel(a.match, true)}`)).join("")
+          || `<p class="muted small">Alles verplant 🎉</p>`}
+        ${open.length > shown.length ? `<button class="ghost" id="moreOpen">${open.length - shown.length} weitere anzeigen</button>` : ""}
+      </section>
+      <h2 class="section">Diese Woche</h2>
+      ${days.map(dayRow).join("")}`}
+    ${tabBar()}`;
+
+  const all = [...open, ...days.flatMap(d => d.items)];
+  $app.querySelectorAll("[data-act]").forEach(el => {
+    const a = all.find(x => x.s.id === el.dataset.act);
+    const grip = el.querySelector(".grip");
+    const choose = () => showDayPicker(a, days.filter(d => !d.past).map(d => d.day));
+    el.querySelector(".act-title").onclick = choose;
+    grip.onclick = (e) => { if (!e.detail) choose(); };   // Tastatur und VoiceOver
+    grip.addEventListener("tap", choose);
+    makeDraggable(grip, el, {
+      onStart: () => { dragging = true; },
+      onEnd: () => { dragging = false; render(); },
+      onDrop: (day) => { if (day !== (a.on ?? "")) saveActivity(a, { on: day }); },
+    });
+    el.querySelector(".act-check")?.addEventListener("click", () => saveActivity(a, { on: a.on, done: !a.done }));
+  });
+  document.getElementById("moreOpen")?.addEventListener("click", () => { allOpen = true; render(); });
+  bindTodaySwitch();
+  bindTabBar();
+}
+
+function saveActivity(a, { on = "", done = false, gone = false }) {
+  const entry = { on, match: a.match, done, gone };
+  activities = { ...activities, [a.s.id]: entry };
+  render();
+  store.setActivity(me.coupleId, a.s.id, entry).catch(fail);
+}
+
+// Liegt wie das Übungsbild außerhalb von $app, damit ein Update vom anderen Handy es nicht schließt.
+function showDayPicker(a, days) {
+  document.getElementById("daySheet")?.remove();
+  const link = linkFor(a.s.id);
+  const sheet = document.createElement("dialog");
+  sheet.id = "daySheet";
+  sheet.className = "sheet";
+  sheet.innerHTML = `
+    <h2 tabindex="-1" autofocus>${a.s.emoji} ${esc(a.s.title)}</h2>
+    <p class="small muted">${esc(a.s.detail)}</p>
+    ${link ? `<a class="idea-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${ICONS.link}<span>${esc(link.label)}</span></a>` : ""}
+    <div class="day-choice">
+      ${days.map(d => `<button data-pick="${d}" class="${d === a.on ? "on" : ""}" aria-pressed="${d === a.on}">${d === today ? "Heute" : dayLabel(d, true)}</button>`).join("")}
+    </div>
+    ${a.on ? `<button class="ghost" id="unplan">Wieder ohne Tag</button>` : ""}
+    <button class="ghost" id="dropAct">Vom Plan streichen</button>
+    <button class="primary wide" id="closeDay">Schließen</button>`;
+  document.body.append(sheet);
+  const save = (patch) => { sheet.close(); saveActivity(a, patch); };
+  sheet.onclose = () => sheet.remove();
+  sheet.onclick = (e) => { if (e.target === sheet) sheet.close(); };
+  sheet.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => save({ on: b.dataset.pick }));
+  sheet.querySelector("#unplan")?.addEventListener("click", () => save({}));
+  sheet.querySelector("#dropAct").onclick = () => {
+    if (confirm(`„${a.s.title}“ vom Plan streichen? Beim nächsten Match kommt es wieder.`)) save({ gone: true });
+  };
+  sheet.querySelector("#closeDay").onclick = () => sheet.close();
+  sheet.showModal();
 }
 
 function renderShopping() {
@@ -1580,7 +1707,7 @@ const UPDATE_DOT = `<b class="dot" role="img" aria-label="Neue Version verfügba
 const UPDATE_TITLE = "Neue Version verfügbar";
 const UPDATE_CHECK_MS = 15 * 60 * 1000;
 // Hier geht beim Neuladen nichts verloren. Quiz, Planeditor und Siri-Anleitung fehlen absichtlich.
-const RELOAD_VIEWS = ["today", "food", "cookbook", "shop", "training", "settings"];
+const RELOAD_VIEWS = ["today", "week", "food", "cookbook", "shop", "training", "settings"];
 let touchedAt = 0;
 
 async function latestVersion() {
@@ -1595,7 +1722,7 @@ const loadedVersion = store.isLocal ? null : latestVersion();
 function canReload() {
   const typing = [...$app.querySelectorAll("input, textarea")]
     .some(el => el === document.activeElement || (!["checkbox", "radio"].includes(el.type) && el.value !== el.defaultValue));
-  return me.coupleId && loadedCouple === me.coupleId && partner() && RELOAD_VIEWS.includes(view) && !typing && !store.pending;
+  return me.coupleId && loadedCouple === me.coupleId && partner() && RELOAD_VIEWS.includes(view) && !typing && !dragging && !store.pending;
 }
 
 /** opened: Die App kam gerade nach vorn. Nur dann, und nur vor dem ersten Antippen, lädt sie von selbst neu. */
@@ -1762,6 +1889,8 @@ function endCouple() {
   setManifest(null);
   members = null;
   votes = [];
+  pastVotes = [];
+  activities = {};
   items = [];
   view = "today";
   render();
@@ -1789,6 +1918,7 @@ function start() {
     if (errorText === OFFLINE) errorText = "";
     members = c.members;
     shuffles = c.shuffles ?? {};
+    activities = c.activities ?? {};
     render();
   }, () => {
     errorText = OFFLINE;
@@ -1799,6 +1929,7 @@ function start() {
     render();
   }));
   unsub.push(store.watchHistory(me.coupleId, today, (list) => {
+    pastVotes = list;
     prefs = learnPreferences(list);
     render();
   }));
