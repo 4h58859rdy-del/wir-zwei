@@ -28,7 +28,15 @@ const FULL = "Dieses Paar hat schon zwei Mitglieder. Warst du schon dabei? Dann 
 
 class FirebaseStore {
   constructor(fb) {
-    this.fb = fb;
+    // Zählt Änderungen, die der Server noch nicht bestätigt hat. Sie liegen nur im Arbeitsspeicher
+    // und gingen beim Neuladen der Seite verloren (siehe checkForUpdate in app.js).
+    this.pending = 0;
+    const counted = (write) => async (...args) => {
+      this.pending++;
+      try { return await write(...args); } finally { this.pending--; }
+    };
+    this.fb = { ...fb };
+    for (const name of ["setDoc", "updateDoc", "addDoc", "deleteDoc"]) this.fb[name] = counted(fb[name]);
     const app = fb.initializeApp(firebaseConfig);
     this.db = fb.getFirestore(app);
     this.isLocal = false;
@@ -206,6 +214,7 @@ const LKEY = "paar-local-db";
 class LocalStore {
   constructor() {
     this.isLocal = true;
+    this.pending = 0;
     this.listeners = new Set();
     this.channel = "BroadcastChannel" in window ? new BroadcastChannel("paar-local") : null;
     this.channel?.addEventListener("message", () => this.emit());
