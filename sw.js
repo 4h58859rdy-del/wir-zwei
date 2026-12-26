@@ -1,7 +1,7 @@
 // Minimaler Service Worker: hält die App-Dateien offline bereit.
 // Die Daten selbst kommen live aus Firebase.
 // Die Nummer bei jeder Veröffentlichung erhöhen: Daran erkennt die App, dass es ein Update gibt.
-const CACHE = "wir-zwei-v39";
+const CACHE = "wir-zwei-v40";
 const PHOTOS = "wir-zwei-fotos";   // eure Fotos zu Rezepten und Wünschen (siehe app.js), bleiben bei Updates erhalten
 const FILES = ["./", "index.html", "styles.css", "app.js", "store.js", "suggestions.js", "week.js", "push.js", "shopping.js", "wishes.js", "links.js", "link.js",
   "firebase-config.js", "vendor/qrcode.js", "vendor/firebase.js", "figures.js", "location.js", "siri.js", "siri-guide.js", "training.js", "trainingquiz.js", "exercise-images.js", "recipes.js", "own-recipes.js", "cooking.js", "cooking2.js", "cooking-cheat.js", "photos.js", "figures/lena.png", "figures/florian.png", "icon-180.png", "icon-192.png"];

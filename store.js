@@ -190,10 +190,10 @@ class FirebaseStore {
       (err) => console.error(err));
   }
 
-  // Wunschlisten: mealinfo/wishes = { r: { [memberId]: { [wunschId]: { title, note, link, photos: [fotoId], at } } } }
+  // Wunschlisten: mealinfo/wishes = { r: { [owner]: { [wunschId]: { title, note, link, photos: [fotoId], by, at } } } }, owner = memberId oder "both"
   // Liegt wie die Fotos unter mealinfo, damit die veröffentlichten Sicherheitsregeln reichen. null löscht.
-  async saveWish(coupleId, memberId, id, entry) {
-    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealinfo", "wishes"), { r: { [memberId]: { [id]: entry } } }, { merge: true });
+  async saveWish(coupleId, owner, id, entry) {
+    await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId, "mealinfo", "wishes"), { r: { [owner]: { [id]: entry } } }, { merge: true });
   }
 
   watchWishes(coupleId, cb) {
@@ -445,9 +445,9 @@ class LocalStore {
     return this.listen(() => cb(this.read().ownrecipes[coupleId] ?? {}));
   }
 
-  async saveWish(coupleId, memberId, id, entry) {
+  async saveWish(coupleId, owner, id, entry) {
     const db = this.read();
-    ((db.wishes[coupleId] ??= {})[memberId] ??= {})[id] = entry;
+    ((db.wishes[coupleId] ??= {})[owner] ??= {})[id] = entry;
     this.write(db);
   }
 

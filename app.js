@@ -14,7 +14,7 @@ import { ING, STYLES, allRecipes, setOwnRecipes, matchesSearch, QUIZ_SECTIONS, D
 import { toRecipes, shrinkPhoto, MAX_PHOTOS } from "./own-recipes.js";
 import { WEEKDAYS, WEEKDAY_LONG, isoWeekday, TEMPLATES, TEMPLATE_NOTE, WORKOUTS, workoutIdFor,
   parseExercise, hasWeight, weightFor, adjust, fmtKg } from "./training.js";
-import { wishList, cleanLink, linkHost } from "./wishes.js";
+import { SHARED, wishList, cleanLink, linkHost } from "./wishes.js";
 import { exerciseImage } from "./exercise-images.js";
 import { GOALS, AREAS, LEVELS, TIMES, COUNTS, SPARE, DEFAULT_ANSWERS, buildPlan } from "./trainingquiz.js";
 
@@ -102,7 +102,7 @@ let openRecipes = new Set();
 let ownEntries = {};           // eigene Rezepte, wie eingetippt, siehe store.saveOwnRecipe
 let editing = null;            // offenes Formular (Rezept oder Wunsch): { id, photos: [fotoId], from }
 let wishes = {};               // Wunschlisten je Person, siehe wishes.js
-let wishTab = "mine";          // Wunschliste: "mine" oder "theirs"
+let wishTab = "mine";          // Wunschliste: "mine", "theirs" oder "shared"
 let shopOnly = null;           // Zutaten nur für dieses Rezept einkaufen, sonst für die ganze Woche
 let have = {};                 // Einkaufsliste aus dem Plan: { key: true } = haben wir schon              // { memberId: { "Beinpresse": 45 } }             // heutige erledigte Trainings
 let shuffles = {};             // { "2026-12-21": 2 } = heute zweimal neu gemischt
@@ -860,13 +860,21 @@ function fail(err) {
 
 // ------------------------------------------------------------------ Wunschliste
 
-/** Jede Person bearbeitet nur die eigene Liste, die andere ist zum Ansehen. */
+/** Unter welchem Schlüssel die gezeigte Liste liegt, siehe wishes.js. */
+const wishOwner = () => ({ mine: me.memberId, theirs: partner().id, shared: SHARED })[wishTab];
+
+/** Die eigene und die gemeinsame Liste lassen sich bearbeiten, die der anderen Person ist zum Ansehen. */
 function renderWishes() {
   const p = partner();
-  const mine = wishTab === "mine";
-  const list = wishList(wishes, mine ? me.memberId : p.id);
-  const tab = (to, name, id, label) => `<button class="chip ${wishTab === to ? "on" : ""}" data-wishes="${to}" aria-pressed="${wishTab === to}">
-    ${avatar(name, "xs")} ${label} (${wishList(wishes, id).length})</button>`;
+  const canEdit = wishTab !== "theirs";
+  const list = wishList(wishes, wishOwner());
+  const tab = (to, id, label, name) => `<button class="chip ${wishTab === to ? "on" : ""}" data-wishes="${to}" aria-pressed="${wishTab === to}">
+    ${name ? avatar(name, "xs") : ""}<span>${label}</span><span class="count">${wishList(wishes, id).length}</span></button>`;
+  const empty = {
+    mine: { who: avatar(me.name), title: "Noch keine Wünsche", text: `Was du hier einträgst, sieht auch ${esc(p.name)}.` },
+    theirs: { who: avatar(p.name), title: `${esc(p.name)} hat noch keine Wünsche eingetragen`, text: "Neue Wünsche erscheinen hier von selbst." },
+    shared: { who: duo(me.name, p.name), title: "Noch keine gemeinsamen Wünsche", text: "Was wünscht ihr euch zusammen? Diese Liste könnt ihr beide bearbeiten." },
+  }[wishTab];
   const card = (w) => {
     const [first, ...more] = w.photos ?? [];
     const host = linkHost(w.link);
@@ -877,9 +885,10 @@ function renderWishes() {
           <button data-zoom="${esc(id)}" aria-label="Foto ${n + 2} groß ansehen">${ownPhoto(id)}</button>`).join("")}</div>` : ""}
         <h2>${esc(w.title)}</h2>
         ${w.note ? `<p class="wish-note">${esc(w.note)}</p>` : ""}
-        ${host || mine ? `<div class="wish-foot">
+        ${wishTab === "shared" && w.by ? `<p class="wish-by muted small">${avatar(w.by, "xs")} Eingetragen von ${esc(w.by)}</p>` : ""}
+        ${host || canEdit ? `<div class="wish-foot">
           ${host ? `<a class="idea-link" href="${esc(w.link)}" target="_blank" rel="noopener noreferrer">${ICONS.link}<span>${esc(host)}</span></a>` : ""}
-          ${mine ? `<button class="edit-wish" data-edit-wish="${esc(w.id)}" aria-label="${esc(w.title)} bearbeiten">Bearbeiten</button>` : ""}
+          ${canEdit ? `<button class="edit-wish" data-edit-wish="${esc(w.id)}" aria-label="${esc(w.title)} bearbeiten">Bearbeiten</button>` : ""}
         </div>` : ""}
       </article>`;
   };
@@ -887,16 +896,16 @@ function renderWishes() {
   $app.innerHTML = `
     ${banner()}
     <header class="top"><h1>Wunschliste</h1>
-      ${mine ? `<button class="plus" id="addWish" aria-label="Wunsch hinzufügen">${ICONS.plus}</button>` : ""}</header>
+      ${canEdit ? `<button class="plus" id="addWish" aria-label="Wunsch hinzufügen">${ICONS.plus}</button>` : ""}</header>
     ${todaySwitch()}
     <div class="chips wish-tabs" role="group" aria-label="Wessen Wünsche">
-      ${tab("mine", me.name, me.memberId, "Meine")}${tab("theirs", p.name, p.id, esc(p.name))}
+      ${tab("mine", me.memberId, "Meine", me.name)}${tab("theirs", p.id, esc(p.name), p.name)}${tab("shared", SHARED, "Gemeinsam")}
     </div>
     ${list.map(card).join("") || `
-      <div class="card empty">${avatar(mine ? me.name : p.name)}
-        <p><strong>${mine ? "Noch keine Wünsche" : `${esc(p.name)} hat noch keine Wünsche eingetragen`}</strong></p>
-        <p class="muted small">${mine ? `Was du hier einträgst, sieht auch ${esc(p.name)}.` : "Neue Wünsche erscheinen hier von selbst."}</p>
-        ${mine ? `<button class="soft" id="firstWish">Wunsch hinzufügen</button>` : ""}
+      <div class="card empty">${empty.who}
+        <p><strong>${empty.title}</strong></p>
+        <p class="muted small">${empty.text}</p>
+        ${canEdit ? `<button class="soft" id="firstWish">Wunsch hinzufügen</button>` : ""}
       </div>`}
     ${tabBar()}`;
 
@@ -909,7 +918,8 @@ function renderWishes() {
 }
 
 function openWishForm(id = null) {
-  editing = { id, photos: [...(wishes[me.memberId]?.[id]?.photos ?? [])], from: "wishes" };
+  const owner = wishOwner();
+  editing = { id, owner, photos: [...(wishes[owner]?.[id]?.photos ?? [])], from: "wishes" };
   view = "wish-edit";
   render();
   window.scrollTo(0, 0);
@@ -917,20 +927,20 @@ function openWishForm(id = null) {
 
 function closeWishForm() {
   view = "wishes";
-  wishTab = "mine";
   render();
   window.scrollTo(0, 0);
 }
 
 function renderWishForm() {
-  const { id } = editing;
-  const w = wishes[me.memberId]?.[id] ?? {};
+  const { id, owner } = editing;
+  const shared = owner === SHARED;
+  const w = wishes[owner]?.[id] ?? {};
   $app.innerHTML = `
     ${banner()}
-    <header class="top"><h1>${id ? "Wunsch bearbeiten" : "Neuer Wunsch"}</h1></header>
+    <header class="top"><h1>${id ? "Wunsch bearbeiten" : shared ? "Neuer gemeinsamer Wunsch" : "Neuer Wunsch"}</h1></header>
     <form id="wishForm" novalidate>
       <div class="card fields">
-        <label for="wTitle">Was wünschst du dir?</label>
+        <label for="wTitle">${shared ? "Was wünscht ihr euch?" : "Was wünschst du dir?"}</label>
         <input type="text" id="wTitle" maxlength="80" autocomplete="off" placeholder="z. B. Kopfhörer" value="${esc(w.title)}">
         <p class="error" id="titleError" role="alert" hidden>Gib deinem Wunsch noch einen Namen.</p>
         <label for="wNote">Notiz <span class="muted">(freiwillig)</span></label>
@@ -957,9 +967,9 @@ function renderWishForm() {
   field("wTitle").oninput = () => { field("titleError").hidden = true; };
   field("wLink").oninput = () => { field("linkError").hidden = true; };
   field("deleteWish")?.addEventListener("click", () => {
-    if (!confirm(`„${w.title}“ löschen?`)) return;
-    dropPhotos(w.photos ?? []);
-    saveWish(id, null);
+    if (!confirm(`„${w.title}“ ${shared ? "für euch beide " : ""}löschen?`)) return;
+    dropPhotos(wishes[owner]?.[id]?.photos ?? []);
+    saveWish(owner, id, null);
   });
   field("wishForm").onsubmit = (e) => {
     e.preventDefault();
@@ -969,17 +979,18 @@ function renderWishForm() {
     field("titleError").hidden = !!title;
     field("linkError").hidden = link !== null;
     if (!title || link === null) return field(title ? "wLink" : "wTitle").focus();
-    storePhotos(editing.photos, w.photos);
-    saveWish(id ?? randomId(12), { title, link, note: field("wNote").value.trim(), photos: editing.photos, at: w.at ?? Date.now() });
+    // Mit dem aktuellen Stand vergleichen: Gemeinsame Wünsche kann das andere Handy inzwischen geändert haben.
+    storePhotos(editing.photos, wishes[owner]?.[id]?.photos);
+    saveWish(owner, id ?? randomId(12), { title, link, note: field("wNote").value.trim(), photos: editing.photos, by: w.by ?? me.name, at: w.at ?? Date.now() });
   };
   bindTabBar();
 }
 
 /** entry = null löscht den Wunsch. */
-function saveWish(id, entry) {
+function saveWish(owner, id, entry) {
   errorText = "";
-  wishes = { ...wishes, [me.memberId]: { ...wishes[me.memberId], [id]: entry } };
-  store.saveWish(me.coupleId, me.memberId, id, entry).catch(fail);
+  wishes = { ...wishes, [owner]: { ...wishes[owner], [id]: entry } };
+  store.saveWish(me.coupleId, owner, id, entry).catch(fail);
   closeWishForm();
 }
 
