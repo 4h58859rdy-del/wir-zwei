@@ -93,7 +93,7 @@ class FirebaseStore {
     await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId), { [`push.${memberId}`]: phone });
   }
 
-  // Läden, Kategorien und Zuordnungen, Aufbau siehe shopping.js. Nur die genannten Einträge ändern
+  // Läden und Zuordnungen, Aufbau siehe shopping.js. Nur die genannten Einträge ändern
   // sich. Produktnamen können Punkte enthalten, deshalb setDoc mit merge statt Feldpfaden.
   async saveShopping(coupleId, patch) {
     await this.fb.setDoc(this.fb.doc(this.db, "couples", coupleId), { shopping: patch }, { merge: true });

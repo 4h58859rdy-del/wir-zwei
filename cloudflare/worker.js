@@ -1,5 +1,5 @@
 // Programm für „Wir zwei“ bei Cloudflare (Worker wir-zwei-alexa). Es macht drei Dinge:
-//  - Alexa-Skill: schreibt Gesprochenes auf den gemeinsamen Einkaufszettel
+//  - Alexa-Skill: schreibt Gesprochenes auf den gemeinsamen Einkaufszettel und fragt nach dem Laden
 //  - Änderungen: sagt dem anderen Handy, wer in der App was geändert hat
 //  - Erinnerungen: erinnert euch an Matches, die nach ein paar Tagen noch keinen Tag haben
 //
@@ -44,11 +44,14 @@ export default {
 async function answer({ request, session }, env, ctx) {
   if (request.type === "LaunchRequest") return say("Was fehlt?", true);
   if (request.type !== "IntentRequest") return { version: "1.0", response: {} };   // Sitzung beendet
+  if (session?.attributes?.open?.length) return answerShop(request.intent, session.attributes, env);
 
   switch (request.intent.name) {
     case "EintragIntent": {
+      if (DONE.test(request.intent.slots?.artikel?.value?.trim() ?? "")) return say("Alles klar.", false);
       const items = itemsFrom(request.intent.slots?.artikel);
       if (!items.length) return say("Das habe ich nicht verstanden. Was fehlt?", true);
+      const lookup = readPlaces(env).catch(err => { console.error("Läden fehlen:", err); return null; });
       try {
         await Promise.all(items.map(text => addItem(text, env)));
       } catch (err) {
@@ -59,8 +62,10 @@ async function answer({ request, session }, env, ctx) {
       ctx.waitUntil(tellChange("Alexa", null, { text: `Neu auf dem Einkaufszettel: ${items.join(", ")}`, view: "shop" }, env)
         .catch(err => console.error(err)));
       const done = `${list(items)} ${items.length > 1 ? "stehen" : "steht"} auf dem Zettel.`;
-      // In einem Satz gesagt: fertig. Sonst nachfragen, falls noch mehr fehlt.
-      return session?.new ? say(done, false) : say(`${done} Noch etwas?`, true);
+      const once = !!session?.new;   // in einem Satz gesagt: danach nicht fragen, was noch fehlt
+      const places = await lookup;
+      if (!places) return finish(`${done} Eure Läden konnte ich gerade nicht abrufen.`, once);
+      return askShop(items.length > 1 ? `${done} ${whichShop(items[0])}` : `${done} Für welchen Laden?`, { open: items, once }, places.shops);
     }
     case "AMAZON.HelpIntent":
       return say("Sag einfach, was fehlt, zum Beispiel: Klopapier. Was fehlt?", true);
@@ -70,6 +75,9 @@ async function answer({ request, session }, env, ctx) {
       return say("Alles klar.", false);
   }
 }
+
+/** Manchmal hält Alexa auch die Antwort auf „Noch etwas?“ für einen Artikel. */
+const DONE = /^(nein|nee?|nö|nein danke|nichts( mehr)?|nein nichts( mehr)?|fertig|das war('?s| es| alles)|das ist alles)$/i;
 
 /** „klopapier und zwei liter milch“ wird zu [„Klopapier“, „Zwei liter milch“]. Bekannte Artikel behalten ihre Schreibweise. */
 function itemsFrom(slot) {
@@ -100,16 +108,196 @@ async function addItem(text, env) {
   if (!res.ok) throw new Error(`Firestore ${res.status}: ${await res.text()}`);
 }
 
-function say(text, keepOpen) {
+const finish = (text, once) => once ? say(text, false) : say(`${text} Noch etwas?`, true);
+
+function say(text, keepOpen, reprompt = "Fehlt noch etwas?") {
   const speech = { type: "PlainText", text };
   return {
     version: "1.0",
+    // Muss ausdrücklich dastehen: Ohne Angabe behält Alexa die alten Werte und die Frage nach dem Laden bliebe offen.
+    sessionAttributes: { open: [], again: null },
     response: {
       outputSpeech: speech,
-      ...(keepOpen ? { reprompt: { outputSpeech: { type: "PlainText", text: "Fehlt noch etwas?" } } } : {}),
+      ...(keepOpen ? { reprompt: { outputSpeech: { type: "PlainText", text: reprompt } } } : {}),
       shouldEndSession: !keepOpen,
     },
   };
+}
+
+// ---------------------------------------------------------------- Läden
+//
+// Der Artikel steht schon auf dem Zettel, bevor Alexa fragt. Gefragt wird jedes Mal, auch wenn das Produkt
+// schon einen Laden hat. Solange etwas offen ist, merkt sich die Sitzung { open: [Artikel], once, again }.
+// again = der unbekannte Laden, nach dem Alexa schon einmal zurückgefragt hat („“, wenn nichts zu verstehen war).
+// Wird er noch einmal genannt, legt Alexa ihn an. Gibt es noch gar keinen Laden, gleich beim ersten Mal.
+
+const whichShop = (text) => `Welcher Laden für ${text}?`;
+
+/** Hilft Alexa beim Verstehen von Läden, die ihr noch nicht angelegt habt. Diese Schreibweise gilt auch beim Anlegen. */
+const COMMON = ["Rewe", "Edeka", "Aldi", "Lidl", "Penny", "Netto", "Norma", "Kaufland", "dm", "Rossmann", "Müller", "Apotheke", "Baumarkt", "Ikea", "Bäcker", "Metzger", "Getränkemarkt", "Wochenmarkt"];
+
+/** Stellt die Frage und sagt Alexa vorher eure Läden an, damit sie die Namen besser versteht. */
+function askShop(text, attributes, shops) {
+  const hints = [...shops, ...COMMON.map((name, i) => ({ id: `neu${i}`, name })).filter(c => !shops.some(s => plain(s.name) === plain(c.name)))];
+  const names = hints.map(c => ({ id: c.id, name: { value: plain(c.name) } })).filter(v => v.name.value).slice(0, 100);
+  const out = say(text, true, whichShop(attributes.open[0]));
+  out.sessionAttributes = { again: null, ...attributes };
+  if (names.length) out.response.directives = [
+    { type: "Dialog.UpdateDynamicEntities", updateBehavior: "REPLACE", types: [{ name: "ARTIKEL", values: names }] },
+  ];
+  return out;
+}
+
+/** Antwort auf „Für welchen Laden?“. Was gesagt wurde, steht wie sonst der Artikel im Feld artikel. */
+async function answerShop(intent, { open, once, again }, env) {
+  if (["AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent"].includes(intent.name)) return say("Alles klar.", false);
+  const [text, ...rest] = open;
+  const said = intent.slots?.artikel?.value?.trim() ?? "";
+  let places;
+  try {
+    places = await readPlaces(env);
+  } catch (err) {
+    console.error(err);
+    return finish("Das Einordnen hat nicht geklappt, auf dem Zettel steht es aber.", once);
+  }
+  const { shops, shopOf, keyOf } = places;
+  const next = (reply) => rest.length
+    ? askShop(`${reply} ${whichShop(rest[0])}`, { open: rest, once }, shops)
+    : finish(reply, once);
+
+  // Ohne Auswahl bleibt es, wie es ist.
+  const old = shopOf(text);
+  const unchanged = old ? `bleibt bei ${spoken(old.name)}` : "ohne Laden";
+  if (intent.name === "AMAZON.NoIntent" || NO_SHOP.test(said) || DONE.test(said)) return next(`Okay, ${unchanged}.`);
+  let shop = findShop(said, shops);
+  const name = shop ? "" : shopName(said);
+  const create = !shop && name && (!shops.length || plain(name) === again);
+  if (create) {
+    shop = { id: newId(), name, pos: (shops.at(-1)?.pos ?? 0) + 1 };
+  } else if (!shop) {
+    if (again != null) return next(`Das habe ich nicht verstanden, ${unchanged}.`);
+    const choice = shops.length ? `Zur Wahl stehen: ${list(shops.map(c => spoken(c.name)))}.` : `${whichShop(text)} Zum Beispiel Rewe oder Aldi.`;
+    return askShop(name
+      ? `Den Laden ${name} gibt es noch nicht. ${choice} Oder sag noch einmal ${name}, dann lege ich ihn an.`
+      : `Das habe ich nicht verstanden. ${choice} Oder sag: keiner.`, { open, once, again: plain(name) }, shops);
+  }
+  try {
+    await saveShop(keyOf(text), shop, create, env);
+  } catch (err) {
+    console.error(err);
+    return next("Das Einordnen hat nicht geklappt, auf dem Zettel steht es aber.");
+  }
+  if (create) {
+    shops.push(shop);
+    return next(`Okay, neuer Laden ${name}.`);
+  }
+  return next(`Okay, bei ${spoken(shop.name)}.`);
+}
+
+const NO_SHOP = /^((gar )?kein(e[rnms]?)?|ohne|egal|überall|(das )?weiß (ich )?nicht|überspringen|weiter|wie immer|bleibt( so)?|passt( so)?)( laden)?$/i;
+
+/** Name zum Vorlesen, ohne Emojis. */
+const spoken = (name) => name.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").trim() || name;
+
+/** Nur Buchstaben, Ziffern und Leerzeichen: „🛒 Müller & Co.“ wird „müller und co“, und Buchstabiertes wie „d. m.“ wird „dm“. */
+const plain = (name) => name.normalize("NFC").toLowerCase().replace(/[&+/]/g, " und ").replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+  .replace(/(?<=(^| )\p{L}) (?=\p{L}( |$))/gu, "");
+
+const LEAD = /^((in|im|zu|zum|zur|bei|beim|vom|von|für|auf|ins|die|der|das|den|dem|neuer|neuen|laden) )+/i;
+const TAIL = / (bitte|rein)$/i;
+
+/** Name für einen neuen Laden: „beim edeka bitte“ wird „Edeka“. */
+function shopName(said) {
+  const name = said.normalize("NFC").replace(/\s+/g, " ").replace(LEAD, "").replace(TAIL, "").slice(0, 40).trim();
+  const common = COMMON.find(c => plain(c) === plain(name));
+  if (common) return common;
+  // Alexa liefert alles klein: „hof müller“ wird „Hof Müller“.
+  return plain(name) ? name.replace(/(?<=^| )(?!(und|oder|für|mit|von) )\p{Ll}/gu, c => c.toUpperCase()) : "";
+}
+
+const newId = () => [...crypto.getRandomValues(new Uint8Array(4))].map(b => b.toString(16).padStart(2, "0")).join("");
+
+/** Laden zum Gesprochenen: erst der ganze Name, dann ein eindeutiger Teil davon („Rewe“ für „Rewe Bahnhof“). */
+function findShop(said, shops) {
+  const words = plain(said);
+  const short = words.replace(LEAD, "").replace(TAIL, "");
+  if (!short) return undefined;
+  const exact = shops.find(c => plain(c.name) === words) ?? shops.find(c => plain(c.name) === short);
+  if (exact) return exact;
+  const split = (text) => text.split(" ").filter(w => w !== "und");
+  const asked = split(short);
+  const hits = shops.filter(c => {
+    const own = split(plain(c.name));
+    return own.length && asked.length && (asked.every(w => own.includes(w)) || own.every(w => asked.includes(w)));
+  });
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
+/** Eure Läden in eurer Reihenfolge und was die App schon einsortiert hat, Aufbau siehe shopping.js. */
+async function readPlaces(env) {
+  const [res, known] = await Promise.all([fetch(`${COUPLE(env.PAAR_ID)}?mask.fieldPaths=shopping`), readIngredients()]);
+  if (!res.ok) throw new Error(`Firestore ${res.status}: ${await res.text()}`);
+  const { shops = {}, places = {} } = unpackFields((await res.json()).fields).shopping ?? {};
+  const keyOf = (text) => productKey(text, known);
+  return {
+    keyOf,
+    shops: Object.entries(shops).filter(([, c]) => c?.name).map(([id, c]) => ({ id, name: c.name, pos: c.pos ?? 0 }))
+      .sort((a, b) => a.pos - b.pos || a.id.localeCompare(b.id)),
+    shopOf: (text) => shops[places[keyOf(text)]?.shop],
+  };
+}
+
+/** Ordnet das Produkt ein wie die App und legt den Laden vorher an, wenn er neu ist. Alles andere am Paar bleibt unverändert. */
+async function saveShop(key, { id, name, pos }, create, env) {
+  const map = (fields) => ({ mapValue: { fields } });
+  const paths = [`shopping.places.\`${key.replace(/[\\`]/g, "\\$&")}\`.shop`, ...(create ? [`shopping.shops.\`${id}\``] : [])];
+  const mask = paths.map(p => `updateMask.fieldPaths=${encodeURIComponent(p)}`).join("&");
+  const res = await fetch(`${COUPLE(env.PAAR_ID)}?${mask}&currentDocument.exists=true&mask.fieldPaths=shopping.shops`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: { shopping: map({
+      places: map({ [key]: map({ shop: { stringValue: id } }) }),
+      ...(create ? { shops: map({ [id]: map({ name: { stringValue: name }, pos: { integerValue: String(Math.floor(pos)) } }) }) } : {}),
+    }) } }),
+  });
+  if (!res.ok) throw new Error(`Firestore ${res.status}: ${await res.text()}`);
+}
+
+// Die App merkt sich Läden unter einem Schlüssel je Produkt. Die drei Funktionen hier müssen
+// dasselbe ergeben wie productKey in shopping.js, sonst findet die App die Einordnung nicht.
+
+/** Zutaten aus der veröffentlichten App: { name in Kleinbuchstaben: Kennung }, wie KNOWN in own-recipes.js. */
+async function readIngredients() {
+  const res = await fetch(`${APP}recipes.js`);
+  if (!res.ok) throw new Error(`Zutaten: HTTP ${res.status}`);
+  const block = (await res.text()).match(/export const ING = \{([\s\S]*?)\n\};/)?.[1] ?? "";
+  const known = new Map();
+  for (const [, key, name] of block.matchAll(/^\s*(\w+): \{ name: "([^"]+)"/gm)) {
+    for (const n of [name, name.replace(/ \(.*\)/, ""), ...(name.includes(",") ? [] : name.split(" / "))]) {
+      if (!known.has(n.toLowerCase())) known.set(n.toLowerCase(), key);
+    }
+  }
+  if (!known.size) throw new Error("Zutaten: keine gefunden");
+  return known;
+}
+
+const UNIT = /^(g|gr|gramm|kg|ml|l|liter|el|esslöffel|tl|teelöffel|prisen?|stück|stk|dosen?|glas|gläser|packung|packungen|pck|pkg|päckchen|bund|zehen?|kopf|köpfe|stangen?|scheiben?|becher|tassen?)\.?\s+(.+)$/i;
+
+function withoutAmount(line) {
+  const text = line.trim().replace(/^[-•*–]\s*/, "").replace(/\s+/g, " ");
+  const m = text.match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+[.,]\d+|\d*\s?[½¼¾⅓⅔]|\d+)(?![\d.,]|\s?[-–]\s?\d)\s*(.+)$/);
+  if (!m || !/[1-9½¼¾⅓⅔]/.test(m[1]) || /\/0+$/.test(m[1])) return text || line;
+  return m[2].match(UNIT)?.[2] ?? m[2];
+}
+
+function productKey(text, known) {
+  const bare = text.normalize("NFC").trim().replace(/\s+/g, " ")
+    .replace(/ – [\d.,]+ .+$/, "")
+    .replace(/^\d+\s?[x×]\s?(?=\D)/i, "")
+    .replace(/ (\d+\s?[x×]|[x×]\s?\d+)$/i, "");
+  const n = withoutAmount(bare).toLowerCase();
+  const forms = [n, `${n}n`, `${n}en`, n.replace(/n$/, ""), n.replace(/en$/, ""), n.replace(/s$/, "")];
+  return forms.map(f => known.get(f)).find(Boolean) ?? n;
 }
 
 // ---------------------------------------------------------------- Mitteilungen

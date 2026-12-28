@@ -2,7 +2,7 @@ import { createStore, randomId, PairError } from "./store.js";
 import { suggestionsFor, dayKey, learnPreferences, NO_PREFS } from "./suggestions.js";
 import { linkFor } from "./links.js";
 import { weekPlan, dayLabel, makeDraggable } from "./week.js";
-import { EMPTY as NO_SHOPPING, mergeShopping, productKey, groupList, placeOf, groupItems } from "./shopping.js";
+import { EMPTY as NO_SHOPPING, mergeShopping, productKey, shopList, placeOf, groupItems } from "./shopping.js";
 import { FIGURES, figureFor } from "./figures.js";
 import { personalUrl, restoreUrl, parseLink, setManifest } from "./link.js";
 import * as geo from "./location.js";
@@ -71,7 +71,7 @@ let members = null;           // { memberId: name } oder null
 let loadedCouple = null;      // Paar-ID, zu der die Datenbank schon geantwortet hat
 let votes = [];
 let items = [];
-let shopping = NO_SHOPPING;     // Läden, Kategorien und was wohin gehört, siehe shopping.js
+let shopping = NO_SHOPPING;     // Läden und was wohin gehört, siehe shopping.js
 let pastVotes = [];             // alle Stimmen vor heute
 let activities = {};           // Wochenplan je Idee, siehe week.js
 let push = {};                 // angemeldete Handys, siehe push.js
@@ -580,25 +580,22 @@ function showDayPicker(a, days) {
   sheet.showModal();
 }
 
-/** Speichert Läden, Kategorien oder Zuordnungen, auf diesem Handy sofort sichtbar. */
+/** Speichert Läden oder Zuordnungen, auf diesem Handy sofort sichtbar. */
 function saveShopping(patch) {
   shopping = mergeShopping(shopping, patch);
   store.saveShopping(me.coupleId, patch).catch(fail);
 }
 
-const SHOP_KINDS = [
-  { kind: "shops", field: "shop", title: "Läden", one: "Laden", none: "Ohne Laden", placeholder: "Neuer Laden, z. B. Rewe" },
-  { kind: "cats", field: "cat", title: "Kategorien", one: "Kategorie", none: "Ohne Kategorie", placeholder: "Neue Kategorie, z. B. Obst" },
-];
+const NEW_SHOP = "Neuer Laden, z. B. Rewe";
 
-/** Legt einen Laden oder eine Kategorie an und gibt die Kennung zurück. Gibt es den Namen schon, dessen Kennung. */
-function addGroup(kind, name) {
-  const list = groupList(shopping[kind]);
-  const same = list.find(g => g.name.toLowerCase() === name.toLowerCase());
+/** Legt einen Laden an und gibt die Kennung zurück. Gibt es den Namen schon, dessen Kennung. */
+function addShop(name) {
+  const list = shopList(shopping.shops);
+  const same = list.find(s => s.name.toLowerCase() === name.toLowerCase());
   if (same) return same.id;
   const id = randomId(8);
-  saveShopping({ [kind]: { [id]: { name, pos: (list.at(-1)?.pos ?? 0) + 1 } } });
-  tell(`group-${id}`, "shop-edit", kind === "shops" ? "Neuer Laden" : "Neue Kategorie", name);
+  saveShopping({ shops: { [id]: { name, pos: (list.at(-1)?.pos ?? 0) + 1 } } });
+  tell(`group-${id}`, "shop-edit", "Neuer Laden", name);
   return id;
 }
 
@@ -607,11 +604,10 @@ function renderShopping() {
   const old = document.getElementById("newItem");
   const draft = old?.value ?? "";
   const hadFocus = old && document.activeElement === old;
-  const kinds = SHOP_KINDS.map(k => ({ ...k, list: groupList(shopping[k.kind]) }));
-  const used = kinds.filter(k => k.list.length);
-  // Selbst gewählter Laden und selbst gewählte Kategorie für den nächsten Eintrag, sonst gilt das Gemerkte.
-  const picked = Object.fromEntries(kinds.map(k => [k.field, document.getElementById(`new-${k.field}`)])
-    .filter(([, el]) => el?.dataset.touched).map(([f, el]) => [f, el.value]));
+  const shops = shopList(shopping.shops);
+  // Selbst gewählter Laden für den nächsten Eintrag, sonst gilt der gemerkte.
+  const oldSelect = document.getElementById("new-shop");
+  const picked = oldSelect?.dataset.touched ? oldSelect.value : null;
 
   const byTime = [...items].sort((a, b) => a.at - b.at);
   const groups = groupItems(byTime.filter(i => !i.done), shopping);
@@ -627,35 +623,33 @@ function renderShopping() {
           <button class="del" data-id="${esc(i.id)}" aria-label="Löschen">✕</button>
         </li>`;
   const shopBlock = (s) => `
-    ${kinds[0].list.length ? `<h2 class="shop-name">${esc(s.name || "Ohne Laden")}</h2>` : ""}
-    ${s.cats.map(c => `
-      ${c.name || s.cats.length > 1 ? `<h3 class="cat-name">${esc(c.name || "Ohne Kategorie")}</h3>` : ""}
-      <ul class="list">${c.items.map(row).join("")}</ul>`).join("")}`;
+    ${shops.length ? `<h2 class="shop-name">${esc(s.name || "Ohne Laden")}</h2>` : ""}
+    <ul class="list">${s.items.map(row).join("")}</ul>`;
 
   $app.innerHTML = `
     ${banner()}
     <header class="top"><h1>Einkaufszettel</h1>
-      <button class="icon-btn edit-shops" data-edit-shops aria-label="Läden und Kategorien bearbeiten">${ICONS.tag}</button></header>
+      <button class="icon-btn edit-shops" data-edit-shops aria-label="Läden bearbeiten">${ICONS.tag}</button></header>
     <form id="addForm">
       <div class="add-row">
         <input id="newItem" placeholder="Was fehlt? z. B. Milch" maxlength="80" autocomplete="off" enterkeyhint="done">
         <button class="primary" aria-label="Hinzufügen">+</button>
       </div>
-      ${used.length ? `<div class="add-place">
-        ${used.map(k => `<select id="new-${k.field}" class="workout-select" aria-label="${k.title}">
-          <option value="">${k.none}</option>
-          ${k.list.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("")}
-        </select>`).join("")}</div>` : ""}
+      ${shops.length ? `<div class="add-place">
+        <select id="new-shop" class="workout-select" aria-label="Laden">
+          <option value="">Ohne Laden</option>
+          ${shops.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("")}
+        </select></div>` : ""}
     </form>
-    ${used.length ? "" : `<section class="card">
+    ${shops.length ? "" : `<section class="card">
       <strong>Nach Läden sortieren</strong>
-      <p class="muted small">Legt eure Läden und eigene Kategorien an, dann gruppiert sich der Zettel danach. Was wohin gehört, merkt sich die App.</p>
-      <button class="soft" data-edit-shops>Läden und Kategorien anlegen</button>
+      <p class="muted small">Legt eure Läden an, dann gruppiert sich der Zettel danach. Was wohin gehört, merkt sich die App.</p>
+      <button class="soft" data-edit-shops>Läden anlegen</button>
     </section>`}
     ${items.length === 0 ? `<div class="empty">${duo(me.name, partner()?.name)}<p class="muted">Der Zettel ist leer. Alles da!</p></div>` : ""}
     ${groups.map(shopBlock).join("")}
     ${done.length ? `
-      ${used.length && groups.length ? `<h2 class="shop-name">Erledigt</h2>` : ""}
+      ${shops.length && groups.length ? `<h2 class="shop-name">Erledigt</h2>` : ""}
       <ul class="list ${groups.length ? "done-list" : ""}">${done.map(row).join("")}</ul>
       <button id="clearDone" class="ghost">Erledigte entfernen (${done.length})</button>` : ""}
     ${tabBar()}`;
@@ -665,17 +659,16 @@ function renderShopping() {
   if (hadFocus) input.focus();
 
   // Beim Tippen zeigt die Auswahl, was für das Produkt gemerkt ist.
-  const selects = used.map(k => ({ field: k.field, el: document.getElementById(`new-${k.field}`) }));
+  const select = document.getElementById("new-shop");
   const showPlace = () => {
-    const known = placeOf(shopping, input.value);
-    for (const { field, el } of selects) if (!el.dataset.touched) el.value = known[field];
+    if (select && !select.dataset.touched) select.value = placeOf(shopping, input.value);
   };
-  for (const { field, el } of selects) {
-    if (field in picked) {
-      el.value = picked[field];
-      if (el.value === picked[field]) el.dataset.touched = "1";   // sonst wurde es inzwischen gelöscht
+  if (select) {
+    if (picked !== null) {
+      select.value = picked;
+      if (select.value === picked) select.dataset.touched = "1";   // sonst wurde er inzwischen gelöscht
     }
-    el.onchange = () => { el.dataset.touched = "1"; };
+    select.onchange = () => { select.dataset.touched = "1"; };
   }
   showPlace();
   input.oninput = showPlace;
@@ -684,13 +677,12 @@ function renderShopping() {
     e.preventDefault();
     const text = input.value.trim();
     if (!text) return;
-    const place = selects.some(({ el }) => el.dataset.touched)
-      && Object.fromEntries(selects.map(({ field, el }) => [field, el.value]));
+    const shop = select?.dataset.touched ? select.value : null;
     input.value = "";   // vor dem Speichern leeren, denn das kann schon neu zeichnen
-    selects.forEach(({ el }) => delete el.dataset.touched);
+    if (select) delete select.dataset.touched;
     const item = { id: randomId(12), text, done: false, by: me.name, at: Date.now() };
     items = [...items, item];
-    if (place) setPlace(text, place);
+    if (shop !== null) setPlace(text, shop);
     renderShopping();
     document.getElementById("newItem").focus();
     store.addItem(me.coupleId, item).catch(fail);
@@ -720,8 +712,8 @@ function renderShopping() {
   bindTabBar();
 }
 
-function setPlace(text, change) {
-  saveShopping({ places: { [productKey(text)]: { ...placeOf(shopping, text), ...change } } });
+function setPlace(text, shop) {
+  saveShopping({ places: { [productKey(text)]: { shop } } });
 }
 
 // Blatt zum Einordnen. Liegt außerhalb von $app, damit ein Update vom anderen Handy es nicht schließt.
@@ -734,40 +726,32 @@ function showPlaceSheet(item) {
     const place = placeOf(shopping, item.text);
     sheet.innerHTML = `
       <h2 tabindex="-1" autofocus>${esc(item.text)}</h2>
-      ${SHOP_KINDS.map(k => `
-        <h3>${k.title}</h3>
-        <div class="chips">
-          ${[{ id: "", name: k.none }, ...groupList(shopping[k.kind])].map(g => `
-            <button class="chip ${place[k.field] === g.id ? "on" : ""}" data-field="${k.field}" data-pick="${esc(g.id)}"
-              aria-pressed="${place[k.field] === g.id}">${esc(g.name)}</button>`).join("")}
-        </div>
-        <form class="add-row" data-kind="${k.kind}" data-field="${k.field}">
-          <input placeholder="${esc(k.placeholder)}" aria-label="${esc(k.placeholder)}" maxlength="40" autocomplete="off" enterkeyhint="done">
-          <button class="soft" aria-label="Anlegen">+</button>
-        </form>`).join("")}
+      <h3>Läden</h3>
+      <div class="chips">
+        ${[{ id: "", name: "Ohne Laden" }, ...shopList(shopping.shops)].map(g => `
+          <button class="chip ${place === g.id ? "on" : ""}" data-pick="${esc(g.id)}"
+            aria-pressed="${place === g.id}">${esc(g.name)}</button>`).join("")}
+      </div>
+      <form class="add-row">
+        <input placeholder="${NEW_SHOP}" aria-label="${NEW_SHOP}" maxlength="40" autocomplete="off" enterkeyhint="done">
+        <button class="soft" aria-label="Anlegen">+</button>
+      </form>
       <p class="muted small">Die App merkt sich das für das nächste Mal, auch bei Siri, Alexa und Rezepten.</p>
       <button class="primary wide" id="closePlace">Fertig</button>`;
-    const choose = (change) => {
-      setPlace(item.text, change);
-      const now = placeOf(shopping, item.text);
-      const names = SHOP_KINDS.map(k => shopping[k.kind][now[k.field]]?.name).filter(Boolean);
-      tell(`place-${productKey(item.text)}`, "shop", "Einsortiert", `${item.text} (${names.join(", ") || "ohne Laden"})`);
+    const choose = (shop) => {
+      setPlace(item.text, shop);
+      tell(`place-${productKey(item.text)}`, "shop", "Einsortiert", `${item.text} (${shopping.shops[shop]?.name ?? "ohne Laden"})`);
       draw();
       render();
     };
-    sheet.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => choose({ [b.dataset.field]: b.dataset.pick }));
+    sheet.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => choose(b.dataset.pick));
     // Auch ein getippter Name, der noch nicht mit + bestätigt ist, soll nicht verloren gehen.
-    const adopt = (form) => {
-      const name = form.querySelector("input").value.trim();
-      if (name) choose({ [form.dataset.field]: addGroup(form.dataset.kind, name) });
-      return !!name;
+    const adopt = () => {
+      const name = sheet.querySelector("form input").value.trim();
+      if (name) choose(addShop(name));
     };
-    sheet.querySelectorAll("form").forEach(f => f.onsubmit = (e) => { e.preventDefault(); adopt(f); });
-    sheet.querySelector("#closePlace").onclick = () => {
-      const open = [...sheet.querySelectorAll("form")];
-      open.forEach(adopt);
-      sheet.close();
-    };
+    sheet.querySelector("form").onsubmit = (e) => { e.preventDefault(); adopt(); };
+    sheet.querySelector("#closePlace").onclick = () => { adopt(); sheet.close(); };
   };
   draw();
   document.body.append(sheet);
@@ -776,71 +760,65 @@ function showPlaceSheet(item) {
   sheet.showModal();
 }
 
-/** Läden und Kategorien anlegen, umbenennen, ordnen und löschen. */
+/** Läden anlegen, umbenennen, ordnen und löschen. */
 function renderShopEdit() {
-  const old = Object.fromEntries(SHOP_KINDS.map(k => [k.kind, document.getElementById(`add-${k.kind}`)]));
-  const drafts = Object.fromEntries(Object.entries(old).map(([k, el]) => [k, el?.value ?? ""]));
-  const focused = SHOP_KINDS.find(k => old[k.kind] && old[k.kind] === document.activeElement)?.kind;
-  const section = (k) => {
-    const list = groupList(shopping[k.kind]);
-    return `
-      <h2 class="section">${k.title}</h2>
-      ${list.length ? `<ul class="list groups">
-        ${list.map((g, n) => `
-          <li>
-            <button class="group-name" data-kind="${k.kind}" data-id="${esc(g.id)}">${esc(g.name)}</button>
-            <button class="move" data-kind="${k.kind}" data-n="${n}" data-by="-1" ${n ? "" : "disabled"} aria-label="${esc(g.name)} nach oben">↑</button>
-            <button class="move" data-kind="${k.kind}" data-n="${n}" data-by="1" ${n < list.length - 1 ? "" : "disabled"} aria-label="${esc(g.name)} nach unten">↓</button>
-          </li>`).join("")}
-      </ul>` : ""}
-      <form class="add-row" data-kind="${k.kind}">
-        <input id="add-${k.kind}" placeholder="${esc(k.placeholder)}" aria-label="${esc(k.placeholder)}" maxlength="40" autocomplete="off" enterkeyhint="done">
-        <button class="primary" aria-label="Anlegen">+</button>
-      </form>`;
-  };
+  const old = document.getElementById("add-shops");
+  const draft = old?.value ?? "";
+  const hadFocus = old && document.activeElement === old;
+  const list = shopList(shopping.shops);
   $app.innerHTML = `
     ${banner()}
-    <header class="top"><h1>Läden und Kategorien</h1></header>
+    <header class="top"><h1>Läden</h1></header>
     <p class="muted small">In dieser Reihenfolge steht alles auf dem Zettel. Tippt auf einen Namen, um ihn zu ändern oder zu löschen.</p>
-    ${SHOP_KINDS.map(section).join("")}
+    ${list.length ? `<ul class="list groups">
+      ${list.map((g, n) => `
+        <li>
+          <button class="group-name" data-id="${esc(g.id)}">${esc(g.name)}</button>
+          <button class="move" data-n="${n}" data-by="-1" ${n ? "" : "disabled"} aria-label="${esc(g.name)} nach oben">↑</button>
+          <button class="move" data-n="${n}" data-by="1" ${n < list.length - 1 ? "" : "disabled"} aria-label="${esc(g.name)} nach unten">↓</button>
+        </li>`).join("")}
+    </ul>` : ""}
+    <form class="add-row" id="addShop">
+      <input id="add-shops" placeholder="${NEW_SHOP}" aria-label="${NEW_SHOP}" maxlength="40" autocomplete="off" enterkeyhint="done">
+      <button class="primary" aria-label="Anlegen">+</button>
+    </form>
     <button class="wide soft" id="backShop">Zum Einkaufszettel</button>
     ${tabBar()}`;
-  for (const { kind } of SHOP_KINDS) document.getElementById(`add-${kind}`).value = drafts[kind];
-  if (focused) document.getElementById(`add-${focused}`).focus();
+  const input = document.getElementById("add-shops");
+  input.value = draft;
+  if (hadFocus) input.focus();
 
-  $app.querySelectorAll("form[data-kind]").forEach(f => f.onsubmit = (e) => {
+  document.getElementById("addShop").onsubmit = (e) => {
     e.preventDefault();
-    const input = f.querySelector("input");
     const name = input.value.trim();
     if (!name) return;
     input.value = "";
-    addGroup(f.dataset.kind, name);
+    addShop(name);
     render();
-    document.getElementById(`add-${f.dataset.kind}`)?.focus();
-  });
+    document.getElementById("add-shops")?.focus();
+  };
   $app.querySelectorAll(".move").forEach(b => b.onclick = () => {
-    const { kind } = b.dataset;
-    const list = groupList(shopping[kind]);
+    const next = shopList(shopping.shops);
     const n = Number(b.dataset.n);
-    const [moved] = list.splice(n, 1);
-    list.splice(n + Number(b.dataset.by), 0, moved);
-    saveShopping({ [kind]: Object.fromEntries(list.map((g, pos) => [g.id, { pos: pos + 1 }])) });
-    tell(`order-${kind}`, "shop-edit", "Neue Reihenfolge", SHOP_KINDS.find(k => k.kind === kind).title);
+    const [moved] = next.splice(n, 1);
+    next.splice(n + Number(b.dataset.by), 0, moved);
+    saveShopping({ shops: Object.fromEntries(next.map((g, pos) => [g.id, { pos: pos + 1 }])) });
+    tell("order-shops", "shop-edit", "Neue Reihenfolge", "Läden");
     render();
   });
-  $app.querySelectorAll(".group-name").forEach(b => b.onclick = () => showGroupSheet(b.dataset.kind, b.dataset.id));
+  $app.querySelectorAll(".group-name").forEach(b => b.onclick = () => showShopSheet(b.dataset.id));
   document.getElementById("backShop").onclick = () => { view = "shop"; render(); window.scrollTo(0, 0); };
   bindTabBar();
 }
 
-function showGroupSheet(kind, id) {
-  const { name } = shopping[kind][id];
+function showShopSheet(id) {
+  const { name } = shopping.shops[id];
   document.getElementById("groupSheet")?.remove();
   const sheet = document.createElement("dialog");
   sheet.id = "groupSheet";
   sheet.className = "sheet";
   sheet.innerHTML = `
-    <h2 tabindex="-1" autofocus>${kind === "shops" ? "Laden" : "Kategorie"} ändern</h2>
+    <h2 tabindex="-1" autofocus>Laden ändern</h2>
     <form>
       <input value="${esc(name)}" aria-label="Name" maxlength="40" autocomplete="off" enterkeyhint="done" required>
       <button class="primary wide">Speichern</button>
@@ -851,11 +829,10 @@ function showGroupSheet(kind, id) {
   const save = (entry) => {
     sheet.close();
     // Inzwischen auf dem anderen Handy gelöscht? Dann nicht halb wiederbeleben.
-    if (shopping[kind][id]) {
-      saveShopping({ [kind]: { [id]: entry } });
-      const { one } = SHOP_KINDS.find(k => k.kind === kind);
-      if (!entry) tell(`group-${id}`, "shop-edit", `${one} gelöscht`, name);
-      else if (entry.name !== name) tell(`group-${id}`, "shop-edit", `${one} umbenannt`, `${name} in ${entry.name}`);
+    if (shopping.shops[id]) {
+      saveShopping({ shops: { [id]: entry } });
+      if (!entry) tell(`group-${id}`, "shop-edit", "Laden gelöscht", name);
+      else if (entry.name !== name) tell(`group-${id}`, "shop-edit", "Laden umbenannt", `${name} in ${entry.name}`);
     }
     render();
   };
