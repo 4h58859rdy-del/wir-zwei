@@ -55,6 +55,20 @@ export async function subscribe() {
 
 export const unsubscribe = async () => { await (await current())?.unsubscribe(); };
 
+/**
+ * Meldet dem anderen Handy eine Änderung. Wirft nur ohne Netz.
+ * Als einfacher Text und mit keepalive, damit es auch klappt, während die App gerade geschlossen wird.
+ */
+export async function sendChange({ coupleId, memberId }, { text, view }) {
+  const res = await fetch(`${WORKER}/aenderung`, {
+    method: "POST",
+    keepalive: true,
+    headers: { "Content-Type": "text/plain" },
+    body: JSON.stringify({ paar: coupleId, person: memberId, text, view }),
+  });
+  if (!res.ok) console.error(`Änderung nicht gemeldet: ${res.status}`);
+}
+
 /** Schickt eine Probe-Mitteilung an diese Person. */
 export const sendTest = ({ coupleId, memberId }) => ask({
   method: "POST",

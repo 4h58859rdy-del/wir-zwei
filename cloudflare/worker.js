@@ -1,9 +1,10 @@
-// Programm für „Wir zwei“ bei Cloudflare (Worker wir-zwei-alexa). Es macht zwei Dinge:
+// Programm für „Wir zwei“ bei Cloudflare (Worker wir-zwei-alexa). Es macht drei Dinge:
 //  - Alexa-Skill: schreibt Gesprochenes auf den gemeinsamen Einkaufszettel
-//  - Mitteilungen: erinnert euch an Matches, die nach ein paar Tagen noch keinen Tag haben
+//  - Änderungen: sagt dem anderen Handy, wer in der App was geändert hat
+//  - Erinnerungen: erinnert euch an Matches, die nach ein paar Tagen noch keinen Tag haben
 //
 // Nach einer Änderung hier den Inhalt bei Cloudflare unter „Edit code“ einsetzen und „Deploy“ drücken.
-// Für die Mitteilungen braucht der Worker unter Settings › Trigger Events den Cron-Trigger: 0 16,17 * * *
+// Für die Erinnerungen braucht der Worker unter Settings › Trigger Events den Cron-Trigger: 0 16,17 * * *
 //
 // Drei Werte stehen als geheime Variablen im Worker, nie in dieser Datei:
 //   PAAR_ID   Schlüssel zu euren Daten (steht in der App in der Siri-Adresse nach /couples/)
@@ -16,17 +17,19 @@ const APP = "https://4h58859rdy-del.github.io/wir-zwei/";
 const MAX_AGE_MS = 150 * 1000;   // Vorgabe von Amazon: ältere Anfragen ablehnen
 
 export default {
-  async fetch(request, env) {
-    if (new URL(request.url).pathname === "/mitteilungen") return pushRequest(request, env);
+  async fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/mitteilungen") return pushRequest(request, env);
+    if (pathname === "/mitteilungen/aenderung") return changeRequest(request, env);
     if (!env.PAAR_ID || !env.GEHEIM || !env.SKILL_ID) return new Response("Nicht eingerichtet", { status: 503 });
-    if (request.method !== "POST" || new URL(request.url).pathname !== `/${env.GEHEIM}`) {
+    if (request.method !== "POST" || pathname !== `/${env.GEHEIM}`) {
       return new Response("Nicht gefunden", { status: 404 });
     }
     const body = await request.json().catch(() => null);
     const skillId = body?.context?.System?.application?.applicationId ?? body?.session?.application?.applicationId;
     const age = Math.abs(Date.now() - Date.parse(body?.request?.timestamp));
     if (skillId !== env.SKILL_ID || !(age <= MAX_AGE_MS)) return new Response("Abgelehnt", { status: 400 });
-    return Response.json(await answer(body, env));
+    return Response.json(await answer(body, env, ctx));
   },
 
   // Der Cron-Trigger rechnet in UTC und läuft deshalb zweimal. Nur einer der Läufe ist 18 Uhr bei euch.
@@ -38,7 +41,7 @@ export default {
 
 // ---------------------------------------------------------------- Alexa
 
-async function answer({ request, session }, env) {
+async function answer({ request, session }, env, ctx) {
   if (request.type === "LaunchRequest") return say("Was fehlt?", true);
   if (request.type !== "IntentRequest") return { version: "1.0", response: {} };   // Sitzung beendet
 
@@ -52,6 +55,9 @@ async function answer({ request, session }, env) {
         console.error(err);
         return say("Das hat gerade nicht geklappt. Versuch es bitte gleich noch einmal.", false);
       }
+      // Wer gesprochen hat, weiß Alexa nicht, deshalb erfahren es beide. Die Antwort wartet nicht darauf.
+      ctx.waitUntil(tellChange("Alexa", null, { text: `Neu auf dem Einkaufszettel: ${items.join(", ")}`, view: "shop" }, env)
+        .catch(err => console.error(err)));
       const done = `${list(items)} ${items.length > 1 ? "stehen" : "steht"} auf dem Zettel.`;
       // In einem Satz gesagt: fertig. Sonst nachfragen, falls noch mehr fehlt.
       return session?.new ? say(done, false) : say(`${done} Noch etwas?`, true);
@@ -132,7 +138,7 @@ function addDays(day, n) {
  */
 async function remind(today, env) {
   const { activities, push } = await readCouple(env);
-  const phones = Object.values(push).filter(Boolean);   // null = ausgeschaltet
+  const phones = Object.values(push).filter(p => p && p.days !== 0);   // null = ganz abgemeldet, 0 = ohne Erinnerung
   if (!phones.length) return;
   const titles = await readTitles();
   const results = await Promise.allSettled(phones.map(async (phone) => {
@@ -192,10 +198,10 @@ function unpack(value) {
 const unpackFields = (fields = {}) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, unpack(v)]));
 
 async function readCouple(env) {
-  const res = await fetch(`${COUPLE(env.PAAR_ID)}?mask.fieldPaths=activities&mask.fieldPaths=push`);
+  const res = await fetch(`${COUPLE(env.PAAR_ID)}?mask.fieldPaths=members&mask.fieldPaths=activities&mask.fieldPaths=push`);
   if (!res.ok) throw new Error(`Firestore ${res.status}: ${await res.text()}`);
-  const { activities = {}, push = {} } = unpackFields((await res.json()).fields);
-  return { activities, push };
+  const { members = {}, activities = {}, push = {} } = unpackFields((await res.json()).fields);
+  return { members, activities, push };
 }
 
 async function readVotes(day, env) {
@@ -211,17 +217,52 @@ async function readVotes(day, env) {
   return (await res.json()).filter(r => r.document).map(r => unpackFields(r.document.fields));
 }
 
+const CORS = {
+  "Access-Control-Allow-Origin": new URL(APP).origin,
+  "Access-Control-Allow-Headers": "Content-Type",
+};
+const reply = (status, data) => Response.json(data, { status, headers: CORS });
+
+/** Die App meldet { paar, person, text, view }: Diese Person hat etwas geändert, siehe changes.js. */
+async function changeRequest(request, env) {
+  if (request.method !== "POST") return reply(405, { fehler: "methode" });
+  const { paar, person, text, view } = await request.json().catch(() => ({}));
+  if (!env.PAAR_ID || paar !== env.PAAR_ID) return reply(403, { fehler: "paar-id" });
+  if (typeof text !== "string" || !text.trim()) return reply(400, { fehler: "text" });
+  try {
+    await tellChange(null, person, { text, view }, env);
+    return reply(200, { ok: true });
+  } catch (err) {
+    console.error(err);
+    return reply(502, { fehler: "versand" });
+  }
+}
+
+const MAX_TEXT = 900;   // Zeichen. Eine Mitteilung darf verschlüsselt höchstens 4096 Byte haben.
+
+/** Mitteilung an alle außer person, sofern dort Mitteilungen bei Änderungen an sind. Ohne who steht der Name der Person da. */
+async function tellChange(who, person, { text, view }, env) {
+  const { members, push } = await readCouple(env);
+  const name = who ?? members[person];
+  if (!name) throw new Error("Unbekannte Person");
+  const chars = [...text];
+  const message = {
+    title: `${name} hat etwas geändert`,
+    body: chars.length > MAX_TEXT ? `${chars.slice(0, MAX_TEXT).join("")} …` : text,
+    view: typeof view === "string" ? view : "today",
+    change: true,
+  };
+  const phones = Object.entries(push).filter(([id, p]) => id !== person && p && p.changes !== false).map(([, p]) => p);
+  const failed = (await Promise.allSettled(phones.map(p => sendPush(p, message, env)))).filter(r => r.status === "rejected");
+  if (failed.length) throw new Error(failed.map(r => r.reason.message).join("; "));
+}
+
 /**
  * Anfragen der App. GET liefert den öffentlichen Schlüssel zum Anmelden, POST { paar, person }
  * schickt dieser Person eine Probe-Mitteilung.
  */
 async function pushRequest(request, env) {
-  const headers = {
-    "Access-Control-Allow-Origin": new URL(APP).origin,
-    "Access-Control-Allow-Headers": "Content-Type",
-  };
-  const reply = (status, data) => Response.json(data, { status, headers });
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (!env.PAAR_ID) return reply(503, { fehler: "nicht-eingerichtet" });
   if (request.method === "GET") return reply(200, { key: (await vapidKeys(env)).publicKey });
   if (request.method !== "POST") return reply(405, { fehler: "methode" });
@@ -231,7 +272,7 @@ async function pushRequest(request, env) {
   try {
     const phone = (await readCouple(env)).push[person];
     if (!phone) return reply(404, { fehler: "nicht-angemeldet" });
-    await sendPush(phone, { title: "Mitteilungen sind an", body: "Du hörst von mir, wenn ein Match zu lange keinen Tag hat." }, env);
+    await sendPush(phone, { title: "Mitteilungen sind an", body: "Ab jetzt hörst du hier von eurer App." }, env);
     return reply(200, { ok: true });
   } catch (err) {
     console.error(err);
