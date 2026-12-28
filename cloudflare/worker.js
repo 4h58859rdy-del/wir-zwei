@@ -1,5 +1,5 @@
 // Programm für „Wir zwei“ bei Cloudflare (Worker wir-zwei-alexa). Es macht drei Dinge:
-//  - Alexa-Skill: schreibt Gesprochenes auf den gemeinsamen Einkaufszettel und fragt nach der Kategorie
+//  - Alexa-Skill: schreibt Gesprochenes auf den gemeinsamen Einkaufszettel und fragt nach dem Laden
 //  - Änderungen: sagt dem anderen Handy, wer in der App was geändert hat
 //  - Erinnerungen: erinnert euch an Matches, die nach ein paar Tagen noch keinen Tag haben
 //
@@ -44,13 +44,13 @@ export default {
 async function answer({ request, session }, env, ctx) {
   if (request.type === "LaunchRequest") return say("Was fehlt?", true);
   if (request.type !== "IntentRequest") return { version: "1.0", response: {} };   // Sitzung beendet
-  if (session?.attributes?.open?.length) return answerCategory(request.intent, session.attributes, env);
+  if (session?.attributes?.open?.length) return answerShop(request.intent, session.attributes, env);
 
   switch (request.intent.name) {
     case "EintragIntent": {
       const items = itemsFrom(request.intent.slots?.artikel);
       if (!items.length) return say("Das habe ich nicht verstanden. Was fehlt?", true);
-      const lookup = readPlaces(env).catch(err => { console.error("Kategorien fehlen:", err); return null; });
+      const lookup = readPlaces(env).catch(err => { console.error("Läden fehlen:", err); return null; });
       try {
         await Promise.all(items.map(text => addItem(text, env)));
       } catch (err) {
@@ -63,8 +63,8 @@ async function answer({ request, session }, env, ctx) {
       const done = `${list(items)} ${items.length > 1 ? "stehen" : "steht"} auf dem Zettel.`;
       const once = !!session?.new;   // in einem Satz gesagt: danach nicht fragen, was noch fehlt
       const places = await lookup;
-      if (!places) return finish(`${done} Die Kategorien konnte ich gerade nicht laden.`, once);
-      return askCategory(items.length > 1 ? `${done} ${whichCategory(items[0])}` : `${done} In welche Kategorie?`, { open: items, once }, places.cats);
+      if (!places) return finish(`${done} Eure Läden konnte ich gerade nicht abrufen.`, once);
+      return askShop(items.length > 1 ? `${done} ${whichShop(items[0])}` : `${done} Für welchen Laden?`, { open: items, once }, places.shops);
     }
     case "AMAZON.HelpIntent":
       return say("Sag einfach, was fehlt, zum Beispiel: Klopapier. Was fehlt?", true);
@@ -118,23 +118,23 @@ function say(text, keepOpen, reprompt = "Fehlt noch etwas?") {
   };
 }
 
-// ---------------------------------------------------------------- Kategorien
+// ---------------------------------------------------------------- Läden
 //
 // Der Artikel steht schon auf dem Zettel, bevor Alexa fragt. Gefragt wird jedes Mal, auch wenn das Produkt
-// schon eine Kategorie hat. Solange etwas offen ist, merkt sich die Sitzung { open: [Artikel], once, again }.
-// again = die unbekannte Kategorie, nach der Alexa schon einmal zurückgefragt hat („“, wenn nichts zu verstehen war).
-// Wird sie noch einmal genannt, legt Alexa sie an. Gibt es noch gar keine Kategorie, gleich beim ersten Mal.
+// schon einen Laden hat. Solange etwas offen ist, merkt sich die Sitzung { open: [Artikel], once, again }.
+// again = der unbekannte Laden, nach dem Alexa schon einmal zurückgefragt hat („“, wenn nichts zu verstehen war).
+// Wird er noch einmal genannt, legt Alexa ihn an. Gibt es noch gar keinen Laden, gleich beim ersten Mal.
 
-const whichCategory = (text) => `Welche Kategorie für ${text}?`;
+const whichShop = (text) => `Welcher Laden für ${text}?`;
 
-/** Hilft Alexa beim Verstehen, solange ihr noch keine eigenen Kategorien habt. */
-const COMMON = ["Obst", "Gemüse", "Obst und Gemüse", "Kühlregal", "Tiefkühl", "Getränke", "Drogerie", "Haushalt", "Backwaren", "Fleisch", "Süßes", "Vorrat"];
+/** Hilft Alexa beim Verstehen von Läden, die ihr noch nicht angelegt habt. Diese Schreibweise gilt auch beim Anlegen. */
+const COMMON = ["Rewe", "Edeka", "Aldi", "Lidl", "Penny", "Netto", "Norma", "Kaufland", "dm", "Rossmann", "Müller", "Apotheke", "Baumarkt", "Ikea", "Bäcker", "Metzger", "Getränkemarkt", "Wochenmarkt"];
 
-/** Stellt die Frage und sagt Alexa vorher eure Kategorien an, damit sie die Namen besser versteht. */
-function askCategory(text, attributes, cats) {
-  const hints = cats.length ? cats : COMMON.map((name, i) => ({ id: `neu${i}`, name }));
+/** Stellt die Frage und sagt Alexa vorher eure Läden an, damit sie die Namen besser versteht. */
+function askShop(text, attributes, shops) {
+  const hints = [...shops, ...COMMON.map((name, i) => ({ id: `neu${i}`, name })).filter(c => !shops.some(s => plain(s.name) === plain(c.name)))];
   const names = hints.map(c => ({ id: c.id, name: { value: plain(c.name) } })).filter(v => v.name.value).slice(0, 100);
-  const out = say(text, true, whichCategory(attributes.open[0]));
+  const out = say(text, true, whichShop(attributes.open[0]));
   out.sessionAttributes = attributes;
   if (names.length) out.response.directives = [
     { type: "Dialog.UpdateDynamicEntities", updateBehavior: "REPLACE", types: [{ name: "ARTIKEL", values: names }] },
@@ -142,8 +142,8 @@ function askCategory(text, attributes, cats) {
   return out;
 }
 
-/** Antwort auf „In welche Kategorie?“. Was gesagt wurde, steht wie sonst der Artikel im Feld artikel. */
-async function answerCategory(intent, { open, once, again }, env) {
+/** Antwort auf „Für welchen Laden?“. Was gesagt wurde, steht wie sonst der Artikel im Feld artikel. */
+async function answerShop(intent, { open, once, again }, env) {
   if (["AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent"].includes(intent.name)) return say("Alles klar.", false);
   const [text, ...rest] = open;
   const said = intent.slots?.artikel?.value?.trim() ?? "";
@@ -154,107 +154,110 @@ async function answerCategory(intent, { open, once, again }, env) {
     console.error(err);
     return finish("Das Einordnen hat nicht geklappt, auf dem Zettel steht es aber.", once);
   }
-  const { cats, catOf, keyOf } = places;
+  const { shops, shopOf, keyOf } = places;
   const next = (reply) => rest.length
-    ? askCategory(`${reply} ${whichCategory(rest[0])}`, { open: rest, once }, cats)
+    ? askShop(`${reply} ${whichShop(rest[0])}`, { open: rest, once }, shops)
     : finish(reply, once);
 
   // Ohne Auswahl bleibt es, wie es ist.
-  const old = catOf(text);
-  const unchanged = old ? `bleibt bei ${spoken(old.name)}` : "ohne Kategorie";
-  if (intent.name === "AMAZON.NoIntent" || NO_CATEGORY.test(said)) return next(`Okay, ${unchanged}.`);
-  let cat = findCategory(said, cats);
-  const name = cat ? "" : categoryName(said);
-  const create = !cat && name && (!cats.length || plain(name) === again);
+  const old = shopOf(text);
+  const unchanged = old ? `bleibt bei ${spoken(old.name)}` : "ohne Laden";
+  if (intent.name === "AMAZON.NoIntent" || NO_SHOP.test(said)) return next(`Okay, ${unchanged}.`);
+  let shop = findShop(said, shops);
+  const name = shop ? "" : shopName(said);
+  const create = !shop && name && (!shops.length || plain(name) === again);
   if (create) {
-    cat = { id: newId(), name, pos: (cats.at(-1)?.pos ?? 0) + 1 };
-  } else if (!cat) {
+    shop = { id: newId(), name, pos: (shops.at(-1)?.pos ?? 0) + 1 };
+  } else if (!shop) {
     if (again !== undefined) return next(`Das habe ich nicht verstanden, ${unchanged}.`);
-    const choice = cats.length ? `Zur Wahl stehen: ${list(cats.map(c => spoken(c.name)))}.` : `${whichCategory(text)} Zum Beispiel Obst oder Drogerie.`;
-    return askCategory(name
-      ? `Die Kategorie ${name} gibt es noch nicht. ${choice} Oder sag noch einmal ${name}, dann lege ich sie an.`
-      : `Das habe ich nicht verstanden. ${choice} Oder sag: keine.`, { open, once, again: plain(name) }, cats);
+    const choice = shops.length ? `Zur Wahl stehen: ${list(shops.map(c => spoken(c.name)))}.` : `${whichShop(text)} Zum Beispiel Rewe oder Aldi.`;
+    return askShop(name
+      ? `Den Laden ${name} gibt es noch nicht. ${choice} Oder sag noch einmal ${name}, dann lege ich ihn an.`
+      : `Das habe ich nicht verstanden. ${choice} Oder sag: keiner.`, { open, once, again: plain(name) }, shops);
   }
   try {
-    await saveCategory(keyOf(text), cat, create, env);
+    await saveShop(keyOf(text), shop, create, env);
   } catch (err) {
     console.error(err);
     return next("Das Einordnen hat nicht geklappt, auf dem Zettel steht es aber.");
   }
   if (create) {
-    cats.push(cat);
-    return next(`Okay, neue Kategorie ${name}.`);
+    shops.push(shop);
+    return next(`Okay, neuer Laden ${name}.`);
   }
-  return next(`Okay, Kategorie ${spoken(cat.name)}.`);
+  return next(`Okay, bei ${spoken(shop.name)}.`);
 }
 
-const NO_CATEGORY = /^((gar )?keiner?|ohne|egal|(das )?weiß (ich )?nicht|überspringen|weiter|wie immer|bleibt( so)?|passt( so)?)( kategorie)?$/i;
+const NO_SHOP = /^((gar )?kein(e[rnms]?)?|ohne|egal|überall|(das )?weiß (ich )?nicht|überspringen|weiter|wie immer|bleibt( so)?|passt( so)?)( laden)?$/i;
 
 /** Name zum Vorlesen, ohne Emojis. */
 const spoken = (name) => name.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").trim() || name;
 
-/** Nur Buchstaben, Ziffern und Leerzeichen: „🥦 Obst & Gemüse“ wird „obst und gemüse“. */
-const plain = (name) => name.normalize("NFC").toLowerCase().replace(/[&+/]/g, " und ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** Nur Buchstaben, Ziffern und Leerzeichen: „🛒 Müller & Co.“ wird „müller und co“, und Buchstabiertes wie „d. m.“ wird „dm“. */
+const plain = (name) => name.normalize("NFC").toLowerCase().replace(/[&+/]/g, " und ").replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+  .replace(/(?<=(^| )\p{L}) (?=\p{L}( |$))/gu, "");
 
-const LEAD = /^((in|zu|zum|zur|bei|beim|unter|auf|ins|die|der|das|den|dem|neue|kategorie) )+/i;
+const LEAD = /^((in|im|zu|zum|zur|bei|beim|vom|von|für|auf|ins|die|der|das|den|dem|neuer|neuen|laden) )+/i;
 const TAIL = / (bitte|rein)$/i;
 
-/** Name für eine neue Kategorie: „in die Kategorie getränke bitte“ wird „Getränke“. */
-function categoryName(said) {
+/** Name für einen neuen Laden: „beim edeka bitte“ wird „Edeka“. */
+function shopName(said) {
   const name = said.normalize("NFC").replace(/\s+/g, " ").replace(LEAD, "").replace(TAIL, "").slice(0, 40).trim();
-  // Alexa liefert alles klein: „obst und gemüse“ wird „Obst und Gemüse“.
+  const common = COMMON.find(c => plain(c) === plain(name));
+  if (common) return common;
+  // Alexa liefert alles klein: „hof müller“ wird „Hof Müller“.
   return plain(name) ? name.replace(/(?<=^| )(?!(und|oder|für|mit|von) )\p{Ll}/gu, c => c.toUpperCase()) : "";
 }
 
 const newId = () => [...crypto.getRandomValues(new Uint8Array(4))].map(b => b.toString(16).padStart(2, "0")).join("");
 
-/** Kategorie zum Gesprochenen: erst der ganze Name, dann ein eindeutiger Teil davon („Obst“ für „Obst & Gemüse“). */
-function findCategory(said, cats) {
+/** Laden zum Gesprochenen: erst der ganze Name, dann ein eindeutiger Teil davon („Rewe“ für „Rewe Bahnhof“). */
+function findShop(said, shops) {
   const words = plain(said);
   const short = words.replace(LEAD, "").replace(TAIL, "");
   if (!short) return undefined;
-  const exact = cats.find(c => plain(c.name) === words) ?? cats.find(c => plain(c.name) === short);
+  const exact = shops.find(c => plain(c.name) === words) ?? shops.find(c => plain(c.name) === short);
   if (exact) return exact;
   const split = (text) => text.split(" ").filter(w => w !== "und");
   const asked = split(short);
-  const hits = cats.filter(c => {
+  const hits = shops.filter(c => {
     const own = split(plain(c.name));
     return own.length && asked.length && (asked.every(w => own.includes(w)) || own.every(w => asked.includes(w)));
   });
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-/** Eure Kategorien in eurer Reihenfolge und was die App schon einsortiert hat, Aufbau siehe shopping.js. */
+/** Eure Läden in eurer Reihenfolge und was die App schon einsortiert hat, Aufbau siehe shopping.js. */
 async function readPlaces(env) {
   const [res, known] = await Promise.all([fetch(`${COUPLE(env.PAAR_ID)}?mask.fieldPaths=shopping`), readIngredients()]);
   if (!res.ok) throw new Error(`Firestore ${res.status}: ${await res.text()}`);
-  const { cats = {}, places = {} } = unpackFields((await res.json()).fields).shopping ?? {};
+  const { shops = {}, places = {} } = unpackFields((await res.json()).fields).shopping ?? {};
   const keyOf = (text) => productKey(text, known);
   return {
     keyOf,
-    cats: Object.entries(cats).filter(([, c]) => c?.name).map(([id, c]) => ({ id, name: c.name, pos: c.pos ?? 0 }))
+    shops: Object.entries(shops).filter(([, c]) => c?.name).map(([id, c]) => ({ id, name: c.name, pos: c.pos ?? 0 }))
       .sort((a, b) => a.pos - b.pos || a.id.localeCompare(b.id)),
-    catOf: (text) => cats[places[keyOf(text)]?.cat],
+    shopOf: (text) => shops[places[keyOf(text)]?.shop],
   };
 }
 
-/** Ordnet das Produkt ein wie die App und legt die Kategorie vorher an, wenn sie neu ist. Alles andere am Paar bleibt unverändert. */
-async function saveCategory(key, { id, name, pos }, create, env) {
+/** Ordnet das Produkt ein wie die App und legt den Laden vorher an, wenn er neu ist. Alles andere am Paar bleibt unverändert. */
+async function saveShop(key, { id, name, pos }, create, env) {
   const map = (fields) => ({ mapValue: { fields } });
-  const paths = [`shopping.places.\`${key.replace(/[\\`]/g, "\\$&")}\`.cat`, ...(create ? [`shopping.cats.\`${id}\``] : [])];
+  const paths = [`shopping.places.\`${key.replace(/[\\`]/g, "\\$&")}\`.shop`, ...(create ? [`shopping.shops.\`${id}\``] : [])];
   const mask = paths.map(p => `updateMask.fieldPaths=${encodeURIComponent(p)}`).join("&");
-  const res = await fetch(`${COUPLE(env.PAAR_ID)}?${mask}&currentDocument.exists=true&mask.fieldPaths=shopping.cats`, {
+  const res = await fetch(`${COUPLE(env.PAAR_ID)}?${mask}&currentDocument.exists=true&mask.fieldPaths=shopping.shops`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ fields: { shopping: map({
-      places: map({ [key]: map({ cat: { stringValue: id } }) }),
-      ...(create ? { cats: map({ [id]: map({ name: { stringValue: name }, pos: { integerValue: String(Math.floor(pos)) } }) }) } : {}),
+      places: map({ [key]: map({ shop: { stringValue: id } }) }),
+      ...(create ? { shops: map({ [id]: map({ name: { stringValue: name }, pos: { integerValue: String(Math.floor(pos)) } }) }) } : {}),
     }) } }),
   });
   if (!res.ok) throw new Error(`Firestore ${res.status}: ${await res.text()}`);
 }
 
-// Die App merkt sich Kategorien unter einem Schlüssel je Produkt. Die drei Funktionen hier müssen
+// Die App merkt sich Läden unter einem Schlüssel je Produkt. Die drei Funktionen hier müssen
 // dasselbe ergeben wie productKey in shopping.js, sonst findet die App die Einordnung nicht.
 
 /** Zutaten aus der veröffentlichten App: { name in Kleinbuchstaben: Kennung }, wie KNOWN in own-recipes.js. */
