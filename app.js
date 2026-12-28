@@ -8,6 +8,7 @@ import { personalUrl, restoreUrl, parseLink, setManifest } from "./link.js";
 import * as geo from "./location.js";
 import * as siri from "./siri.js";
 import * as mitteilungen from "./push.js";
+import { collectChanges } from "./changes.js";
 import { GUIDE as siriGuide } from "./siri-guide.js";
 import { ING, STYLES, allRecipes, setOwnRecipes, matchesSearch, QUIZ_SECTIONS, DIETS, ALLERGIES, makeWeekPlan, pickRecipe, recipeById, shoppingFor,
   amountText, weekKey, allowed, adaptIngredients } from "./recipes.js";
@@ -545,6 +546,8 @@ function saveActivity(a, { on = "", done = false, gone = false }) {
   activities = { ...activities, [a.s.id]: entry };
   render();
   store.setActivity(me.coupleId, a.s.id, entry).catch(fail);
+  const label = gone ? "Vom Wochenplan gestrichen" : done ? "Erledigt" : !on ? "Wieder ohne Tag" : a.done ? "Doch noch nicht erledigt" : "Im Wochenplan";
+  tell(`act-${a.s.id}`, "week", label, on && !done && !a.done ? `${a.s.title} am ${dayLabel(on, true)}` : a.s.title);
 }
 
 // Liegt wie das Übungsbild außerhalb von $app, damit ein Update vom anderen Handy es nicht schließt.
@@ -584,8 +587,8 @@ function saveShopping(patch) {
 }
 
 const SHOP_KINDS = [
-  { kind: "shops", field: "shop", title: "Läden", none: "Ohne Laden", placeholder: "Neuer Laden, z. B. Rewe" },
-  { kind: "cats", field: "cat", title: "Kategorien", none: "Ohne Kategorie", placeholder: "Neue Kategorie, z. B. Obst" },
+  { kind: "shops", field: "shop", title: "Läden", one: "Laden", none: "Ohne Laden", placeholder: "Neuer Laden, z. B. Rewe" },
+  { kind: "cats", field: "cat", title: "Kategorien", one: "Kategorie", none: "Ohne Kategorie", placeholder: "Neue Kategorie, z. B. Obst" },
 ];
 
 /** Legt einen Laden oder eine Kategorie an und gibt die Kennung zurück. Gibt es den Namen schon, dessen Kennung. */
@@ -595,6 +598,7 @@ function addGroup(kind, name) {
   if (same) return same.id;
   const id = randomId(8);
   saveShopping({ [kind]: { [id]: { name, pos: (list.at(-1)?.pos ?? 0) + 1 } } });
+  tell(`group-${id}`, "shop-edit", kind === "shops" ? "Neuer Laden" : "Neue Kategorie", name);
   return id;
 }
 
@@ -690,15 +694,18 @@ function renderShopping() {
     renderShopping();
     document.getElementById("newItem").focus();
     store.addItem(me.coupleId, item).catch(fail);
+    tell(`item-${item.id}`, "shop", NEW_ITEM, text);
   };
   $app.querySelectorAll("[data-edit-shops]").forEach(b => b.onclick = () => { view = "shop-edit"; render(); window.scrollTo(0, 0); });
   $app.querySelectorAll(".list input[type=checkbox]").forEach(cb => cb.onchange = () => {
     items = items.map(i => i.id === cb.dataset.id ? { ...i, done: cb.checked } : i);
     renderShopping();
     store.setItemDone(me.coupleId, cb.dataset.id, cb.checked).catch(fail);
+    tell(`item-${cb.dataset.id}`, "shop", cb.checked ? "Abgehakt" : "Wieder offen auf dem Einkaufszettel", items.find(i => i.id === cb.dataset.id)?.text);
   });
   $app.querySelectorAll(".list .place").forEach(b => b.onclick = () => showPlaceSheet(items.find(i => i.id === b.dataset.id)));
   $app.querySelectorAll(".list .del").forEach(b => b.onclick = () => {
+    tell(`item-${b.dataset.id}`, "shop", "Vom Einkaufszettel gelöscht", items.find(i => i.id === b.dataset.id)?.text);
     items = items.filter(i => i.id !== b.dataset.id);
     renderShopping();
     store.deleteItem(me.coupleId, b.dataset.id).catch(fail);
@@ -708,6 +715,7 @@ function renderShopping() {
     items = items.filter(i => !i.done);
     renderShopping();
     gone.forEach(i => store.deleteItem(me.coupleId, i.id).catch(fail));
+    tell("clear-done", "shop", "Erledigte vom Einkaufszettel entfernt", gone.map(i => i.text).join(", "));
   });
   bindTabBar();
 }
@@ -739,7 +747,14 @@ function showPlaceSheet(item) {
         </form>`).join("")}
       <p class="muted small">Die App merkt sich das für das nächste Mal, auch bei Siri, Alexa und Rezepten.</p>
       <button class="primary wide" id="closePlace">Fertig</button>`;
-    const choose = (change) => { setPlace(item.text, change); draw(); render(); };
+    const choose = (change) => {
+      setPlace(item.text, change);
+      const now = placeOf(shopping, item.text);
+      const names = SHOP_KINDS.map(k => shopping[k.kind][now[k.field]]?.name).filter(Boolean);
+      tell(`place-${productKey(item.text)}`, "shop", "Einsortiert", `${item.text} (${names.join(", ") || "ohne Laden"})`);
+      draw();
+      render();
+    };
     sheet.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => choose({ [b.dataset.field]: b.dataset.pick }));
     // Auch ein getippter Name, der noch nicht mit + bestätigt ist, soll nicht verloren gehen.
     const adopt = (form) => {
@@ -810,6 +825,7 @@ function renderShopEdit() {
     const [moved] = list.splice(n, 1);
     list.splice(n + Number(b.dataset.by), 0, moved);
     saveShopping({ [kind]: Object.fromEntries(list.map((g, pos) => [g.id, { pos: pos + 1 }])) });
+    tell(`order-${kind}`, "shop-edit", "Neue Reihenfolge", SHOP_KINDS.find(k => k.kind === kind).title);
     render();
   });
   $app.querySelectorAll(".group-name").forEach(b => b.onclick = () => showGroupSheet(b.dataset.kind, b.dataset.id));
@@ -835,7 +851,12 @@ function showGroupSheet(kind, id) {
   const save = (entry) => {
     sheet.close();
     // Inzwischen auf dem anderen Handy gelöscht? Dann nicht halb wiederbeleben.
-    if (shopping[kind][id]) saveShopping({ [kind]: { [id]: entry } });
+    if (shopping[kind][id]) {
+      saveShopping({ [kind]: { [id]: entry } });
+      const { one } = SHOP_KINDS.find(k => k.kind === kind);
+      if (!entry) tell(`group-${id}`, "shop-edit", `${one} gelöscht`, name);
+      else if (entry.name !== name) tell(`group-${id}`, "shop-edit", `${one} umbenannt`, `${name} in ${entry.name}`);
+    }
     render();
   };
   sheet.querySelector("form").onsubmit = (e) => {
@@ -989,6 +1010,9 @@ function renderWishForm() {
 /** entry = null löscht den Wunsch. */
 function saveWish(owner, id, entry) {
   errorText = "";
+  const old = wishes[owner]?.[id];
+  const kind = owner === SHARED ? "gemeinsamer Wunsch" : "Wunsch";
+  tell(`wish-${id}`, "wishes", !entry ? `${kind[0].toUpperCase()}${kind.slice(1)} gelöscht` : old ? `${kind[0].toUpperCase()}${kind.slice(1)} geändert` : `Neuer ${kind}`, (entry ?? old)?.title);
   wishes = { ...wishes, [owner]: { ...wishes[owner], [id]: entry } };
   store.saveWish(me.coupleId, owner, id, entry).catch(fail);
   closeWishForm();
@@ -1104,34 +1128,63 @@ async function setSharing(on) {
 
 const pushOn = () => !!pushHere && push[me.memberId]?.endpoint === pushHere;
 
-const pushDays = () => push[me.memberId]?.days ?? mitteilungen.DEFAULT_DAYS;
+/** Was auf diesem Handy eingeschaltet ist: { changes, days }, days = 0 heißt ohne Erinnerung an Matches. */
+function pushOptions() {
+  if (!pushOn()) return { changes: false, days: 0 };
+  const { changes = true, days = mitteilungen.DEFAULT_DAYS } = push[me.memberId];
+  return { changes, days };
+}
 
-function stepPushDays(step) {
-  const days = pushDays() + step;
-  if (days < 1) return setPush(false);
-  push = { ...push, [me.memberId]: { ...push[me.memberId], days } };
+/** Schalter umlegen. An- oder abmelden muss sich das Handy nur beim ersten und letzten. */
+function setPushOptions(patch) {
+  const next = { ...pushOptions(), ...patch };
+  if (!next.changes && !next.days) return setPush(null);
+  if (!pushOn()) return setPush(next);
+  push = { ...push, [me.memberId]: { ...push[me.memberId], ...next } };
+  pushNote = "";
   render();
   store.setPush(me.coupleId, me.memberId, push[me.memberId]).catch(fail);
 }
 
+const changes = collectChanges(async (change) => {
+  const phone = push[partner()?.id];
+  if (phone && phone.changes !== false) await mitteilungen.sendChange(me, change);
+});
+
+/** Meldet der anderen Person eine Änderung: tell(Kennung der Sache, Ansicht zum Öffnen, was passiert ist, womit). */
+function tell(...change) {
+  if (!store.isLocal) changes.tell(...change);
+}
+
+const NEW_ITEM = "Neu auf dem Einkaufszettel";
+
 function pushCard() {
   if (store.isLocal) return "";
-  const text = "Du bekommst um 18 Uhr eine Mitteilung, wenn ein Match noch auf keinem Tag im Wochenplan liegt. Jede Person schaltet das auf dem eigenen Handy selbst ein.";
+  const p = esc(partner().name);
+  const intro = `Jede Person schaltet das auf dem eigenen Handy selbst ein.`;
   if (!mitteilungen.supported()) return `<div class="card">
-    <strong>An Matches erinnern</strong>
-    <p class="muted small">${text} Auf dem iPhone geht das nur in der App vom Home-Bildschirm.</p>
+    <strong>Mitteilungen</strong>
+    <p class="muted small">Du erfährst, was ${p} in der App ändert, und wirst an Matches ohne Tag erinnert. ${intro} Auf dem iPhone geht das nur in der App vom Home-Bildschirm.</p>
   </div>`;
+  const { changes, days } = pushOptions();
+  const lock = pushBusy ? "disabled" : "";
   return `<div class="card">
     <label class="switch-row">
-      <span><strong>An Matches erinnern</strong></span>
-      <input type="checkbox" id="pushToggle" ${pushOn() ? "checked" : ""} ${pushBusy ? "disabled" : ""}>
+      <span><strong>Änderungen melden</strong></span>
+      <input type="checkbox" id="changesToggle" ${changes ? "checked" : ""} ${lock}>
     </label>
-    ${pushOn() ? `<div class="stepper" role="group" aria-label="Tage bis zur Mitteilung">
-      <button data-step="-1" aria-label="Weniger Tage">−</button>
-      <span aria-live="polite">nach <b>${pushDays()}</b> ${pushDays() === 1 ? "Tag" : "Tagen"}</span>
-      <button data-step="1" aria-label="Mehr Tage" ${pushDays() >= mitteilungen.MAX_DAYS ? "disabled" : ""}>+</button>
+    <p class="muted small">Du bekommst eine Mitteilung, wenn ${p} etwas in der App ändert, und siehst, was es war. Mehreres kurz hintereinander kommt zusammen. Der Standort wird nie gemeldet.</p>
+    <label class="switch-row">
+      <span><strong>An Matches erinnern</strong></span>
+      <input type="checkbox" id="pushToggle" ${days ? "checked" : ""} ${lock}>
+    </label>
+    ${days ? `<div class="stepper" role="group" aria-label="Tage bis zur Mitteilung">
+      <button data-step="-1" aria-label="Weniger Tage" ${lock}>−</button>
+      <span aria-live="polite">nach <b>${days}</b> ${days === 1 ? "Tag" : "Tagen"}</span>
+      <button data-step="1" aria-label="Mehr Tage" ${lock || (days >= mitteilungen.MAX_DAYS ? "disabled" : "")}>+</button>
     </div>` : ""}
-    <p class="muted small">${text} Bei 0 Tagen ist die Erinnerung aus.</p>
+    <p class="muted small">Du bekommst um 18 Uhr eine Mitteilung, wenn ein Match noch auf keinem Tag im Wochenplan liegt. Bei 0 Tagen ist die Erinnerung aus.</p>
+    <p class="muted small">${intro}</p>
     <p class="muted small" role="status">${esc(pushNote)}</p>
   </div>`;
 }
@@ -1144,13 +1197,15 @@ async function checkPush() {
   if (view === "settings") render();
 }
 
-async function setPush(on) {
+/** options = { changes, days } meldet dieses Handy an, null meldet es ab. */
+async function setPush(options) {
   const { coupleId, memberId } = me;
+  const on = !!options;
   pushBusy = true;
   pushNote = on ? "Wird eingeschaltet …" : "";
   try {
     // Zuerst anmelden, ohne vorher neu zu zeichnen oder zu warten: Safari verlangt es direkt nach dem Antippen.
-    const phone = on ? { ...await mitteilungen.subscribe(), days: mitteilungen.DEFAULT_DAYS } : null;
+    const phone = on ? { ...await mitteilungen.subscribe(), ...options } : null;
     if (!on) await mitteilungen.unsubscribe();
     pushHere = phone?.endpoint ?? null;
     await store.setPush(coupleId, memberId, phone);
@@ -1193,7 +1248,9 @@ function rememberMeals(patch) {
 const markShown = (days) => rememberMeals(Object.fromEntries(Object.values(days).map(id => [id, { last: currentWeek }])));
 
 function toggleSaved(id) {
-  rememberMeals({ [id]: { saved: !mealInfo[id]?.saved, by: me.name } });
+  const saved = !mealInfo[id]?.saved;
+  rememberMeals({ [id]: { saved, by: me.name } });
+  tell(`saved-${id}`, "cookbook", saved ? "Im Rezeptbuch gespeichert" : "Aus dem Rezeptbuch genommen", recipeById(id).title);
   render();
 }
 const savedRecipes = () => allRecipes().filter(r => mealInfo[r.id]?.saved);
@@ -1241,6 +1298,7 @@ function suggestMeals(days, cheat) {
   markShown(patch);
   render();
   store.saveMealPlan(me.coupleId, currentWeek, { days: patch }).catch(fail);
+  for (const d of Object.keys(patch)) tell(`meal-${d}`, "food", "Neuer Essensvorschlag", mealOn(d));
 }
 
 /**
@@ -1263,9 +1321,14 @@ function setCheatDay(to) {
   openRecipes.delete(Number(from));
   openRecipes.delete(Number(to));
   store.saveMealPlan(me.coupleId, currentWeek, patch).catch(fail);
+  if (to) tell("cheat", "food", "Cheat Day verschoben", mealOn(to));
+  else tell("cheat", "food", "Diese Woche ohne Cheat Day");
   if (hadMeal) return render();
   suggestMeals([from], false);
 }
+
+/** „Chili am Montag“, für Mitteilungen */
+const mealOn = (d) => `${recipeById(mealPlan[d]).title} am ${WEEKDAY_LONG[d - 1]}`;
 
 /** Zutaten, Schritte, Tipp und Bildnachweis eines Rezepts. */
 function recipeBody(r) {
@@ -1507,6 +1570,7 @@ function saveRecipe(input, day, shop) {
   showOwn({ ...ownEntries, [id]: entry });
   store.saveOwnRecipe(me.coupleId, id, entry).catch(fail);
   if (!old) rememberMeals({ [id]: { saved: true, by: me.name } });
+  tell(`recipe-${id}`, "cookbook", old ? "Rezept geändert" : "Neues Rezept", entry.title);
   if (day) planRecipe(id, day);
   if (shop && adaptIngredients(recipeById(id), profiles()).list.length) return openFoodShop(id);
   if (day) return;
@@ -1549,6 +1613,7 @@ function deleteRecipe(id) {
   showOwn({ ...ownEntries, [id]: entry });
   store.saveOwnRecipe(me.coupleId, id, entry).catch(fail);
   rememberMeals({ [id]: { saved: false } });
+  tell(`recipe-${id}`, "cookbook", "Rezept gelöscht", entry.title);
   openBookRecipe = null;
   view = editing.from;
   render();
@@ -1660,6 +1725,7 @@ function planRecipe(id, d) {
   accepted = { ...accepted, [d]: true };
   rememberMeals({ [id]: { last: currentWeek, taken: currentWeek } });
   store.saveMealPlan(me.coupleId, currentWeek, { days: { [d]: id }, accepted: { [d]: true } }).catch(fail);
+  tell(`meal-${d}`, "food", "Gericht eingeplant", mealOn(d));
   view = "food";
   openBookRecipe = null;
   if (twin) suggestMeals([twin], false);
@@ -1789,6 +1855,7 @@ function renderFood() {
     openRecipes = new Set();
     render();
     store.saveMealPlan(me.coupleId, currentWeek, { days, accepted, shopped }, true).catch(fail);
+    tell("meal-week", "food", "Neuer Essensplan für die ganze Woche");
   };
   document.getElementById("toShop")?.addEventListener("click", () => openFoodShop());
   $app.querySelectorAll(".meal-title, .meal-photo").forEach(b => b.onclick = () => {
@@ -1804,6 +1871,7 @@ function renderFood() {
     if (on) rememberMeals({ [mealPlan[d]]: { taken: currentWeek } });
     render();
     store.saveMealPlan(me.coupleId, currentWeek, { accepted: { [d]: on } }).catch(fail);
+    tell(`meal-${d}`, "food", on ? "Gericht ausgewählt" : "Gericht wieder abgewählt", mealOn(d));
   });
   document.getElementById("suggestOpen")?.addEventListener("click", () => {
     const first = openDays()[0];
@@ -1873,6 +1941,7 @@ function renderQuiz() {
     render();
     window.scrollTo(0, 0);
     store.saveFoodPrefs(me.coupleId, me.memberId, prefs).catch(fail);
+    tell("food-quiz", "food", "Angaben im Essens-Quiz geändert");
   };
   bindTabBar();
 }
@@ -1941,6 +2010,7 @@ function renderFoodShop() {
       const text = `${x.name}${label ? ` – ${label}` : ""}`.slice(0, 80);
       const item = old ? { ...old, text } : { id: randomId(12), text, done: false, by: me.name, at: now + n };
       changed.set(item.id, item);
+      tell(`item-${item.id}`, "shop", old ? "Menge auf dem Einkaufszettel geändert" : NEW_ITEM, text);
       next = [...next.filter(i => i.id !== item.id), item];
     });
     items = next;
@@ -2019,6 +2089,7 @@ function renderTraining() {
     workouts = [...workouts.filter(w => w.memberId !== me.memberId), { day: today, memberId: me.memberId, done }];
     render();
     store.setWorkoutDone(me.coupleId, today, me.memberId, done).catch(fail);
+    tell("workout", "training", done ? "Training erledigt" : "Training doch noch offen", planDay(me.memberId, isoWeekday())?.title);
   });
   $app.querySelectorAll(".kg-input").forEach(inp => inp.onchange = () => {
     const v = parseFloat(String(inp.value).replace(",", "."));
@@ -2103,6 +2174,7 @@ function setWeight(name, kg) {
   const mine = { ...(weights[me.memberId] ?? {}), [name]: kg };
   weights = { ...weights, [me.memberId]: mine };
   store.saveWeights(me.coupleId, me.memberId, mine).catch(fail);
+  tell(`weight-${name}`, "training", "Neues Gewicht beim Training", `${name} ${fmtKg(kg)} kg`);
 }
 
 // Passt ein Einsteigerplan zu den eingestellten Tagen? Geänderte Übungen
@@ -2196,6 +2268,7 @@ function renderPlanEditor(days = plans[me.memberId]?.days ?? {}, justPicked = fa
     render();
     window.scrollTo(0, 0);
     store.savePlan(me.coupleId, me.memberId, plan).catch(fail);
+    tell("plan", "training", "Eigenen Trainingsplan geändert");
   };
   bindTabBar();
 }
@@ -2327,6 +2400,7 @@ function renderPlanResult() {
     render();
     window.scrollTo(0, 0);
     store.savePlan(me.coupleId, me.memberId, next).catch(fail);
+    tell("plan", "training", "Neuer Trainingsplan aus dem Trainingsquiz");
   };
   bindTabBar();
 }
@@ -2389,8 +2463,9 @@ function renderSettings() {
     ${tabBar()}`;
   bindTabBar();
   document.getElementById("locToggle").onchange = (e) => setSharing(e.target.checked);
-  document.getElementById("pushToggle")?.addEventListener("change", (e) => setPush(e.target.checked));
-  $app.querySelectorAll("[data-step]").forEach(b => b.onclick = () => stepPushDays(Number(b.dataset.step)));
+  document.getElementById("pushToggle")?.addEventListener("change", (e) => setPushOptions({ days: e.target.checked ? mitteilungen.DEFAULT_DAYS : 0 }));
+  document.getElementById("changesToggle")?.addEventListener("change", (e) => setPushOptions({ changes: e.target.checked }));
+  $app.querySelectorAll("[data-step]").forEach(b => b.onclick = () => setPushOptions({ days: pushOptions().days + Number(b.dataset.step) }));
   document.getElementById("refreshApp").onclick = refreshApp;
   showVersion();
   document.getElementById("openSiri").onclick = () => openSiriStep(loadSiriStep() ?? 0);
@@ -2400,7 +2475,7 @@ function renderSettings() {
   document.getElementById("unpair").onclick = () => {
     if (!confirm("Wirklich trennen? Ihr müsst euch danach neu verbinden.")) return;
     if (sharingLocation) setSharing(false);
-    if (pushOn()) setPush(false);
+    if (pushOn()) setPush(null);
     endCouple();
   };
 }
@@ -2610,6 +2685,10 @@ function renderSiri() {
 // ------------------------------------------------------------------ Aktionen
 
 async function vote(suggestionId, value) {
+  // Wie du gestimmt hast, bleibt geheim, bis die andere Person auch abgestimmt hat.
+  const theirs = votes.find(x => x.suggestionId === suggestionId && x.memberId !== me.memberId);
+  tell(`vote-${suggestionId}`, "today", !theirs ? "Hat abgestimmt, jetzt fehlst noch du" : !value ? "Nein zu" : theirs.value === 1 ? "Match 🎉" : "Ja zu",
+    currentIdeas().find(s => s.id === suggestionId)?.title);
   const v = { day: today, suggestionId, memberId: me.memberId, name: me.name, value };
   votes = [...votes.filter(x => !(x.suggestionId === suggestionId && x.memberId === me.memberId)), v];
   render();
@@ -2632,6 +2711,7 @@ async function reshuffle() {
   render();
   window.scrollTo({ top: 0, behavior: "smooth" });
   try {
+    tell("shuffle", "today", "Neue Vorschläge für heute geholt");
     await store.setShuffle(me.coupleId, today, next);
   } catch (err) { fail(err); }
 }
@@ -2645,6 +2725,7 @@ function stop() {
 
 // Verbindung auf diesem Handy beenden. Der Name bleibt, danach kann man neu koppeln.
 function endCouple() {
+  changes.flush();
   stop();
   idStore.setItem(ENDED_KEY, JSON.stringify([...new Set([...endedCouples(), me.coupleId])]));
   me = { name: me.name, memberId: me.memberId };
@@ -2737,6 +2818,7 @@ function start() {
       siriArrived = i;
       const patch = siri.tidySpoken(i);
       store.completeItem(me.coupleId, i.id, patch).catch(console.error);
+      if (i.by === me.name && !siri.isPlaceholder(i)) tell(`item-${i.id}`, "shop", NEW_ITEM, patch.text);
       return { ...i, ...patch };
     });
     render();
@@ -2745,6 +2827,11 @@ function start() {
 }
 
 setInterval(refreshDistance, 60 * 1000);
+
+// Beim Verlassen sofort melden: Im Hintergrund hält das iPhone die App nach wenigen Sekunden an.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") changes.flush(); });
+window.addEventListener("pagehide", () => changes.flush());
+window.addEventListener("online", () => changes.flush());
 
 // Neuer Tag, während die App offen ist? Beim Zurückkehren neu laden.
 document.addEventListener("visibilitychange", () => {
@@ -2764,7 +2851,7 @@ if (pendingJoin && me.name && me.memberId && me.coupleId !== pendingJoin) {
   await join(pendingJoin);
 } else if (me.coupleId) {
   siriStep = loadSiriStep() ?? 0;
-  if (askedView === "week") view = "week";
+  if (RELOAD_VIEWS.includes(askedView)) view = askedView;
   else if (justRefreshed) view = "settings";
   else if (RELOAD_VIEWS.includes(resumeView)) view = resumeView;
   else if (siriStep) view = "siri";   // mitten in der Anleitung: dort weitermachen
@@ -2777,7 +2864,7 @@ if (pendingJoin && me.name && me.memberId && me.coupleId !== pendingJoin) {
 if ("serviceWorker" in navigator && !store.isLocal) {
   // Mitteilung angetippt, während die App offen ist. Aus einem Formular wird niemand herausgerissen.
   navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.view === "week" && RELOAD_VIEWS.includes(view)) openTodayView("week");
+    if (RELOAD_VIEWS.includes(e.data?.view) && RELOAD_VIEWS.includes(view)) openTodayView(e.data.view);
   });
   navigator.serviceWorker.register("./sw.js").catch(() => {});
   document.addEventListener("pointerdown", () => { touchedAt = Date.now(); }, true);

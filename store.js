@@ -87,7 +87,8 @@ class FirebaseStore {
     await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId), { [`activities.${suggestionId}`]: entry });
   }
 
-  // Mitteilungen: push.{memberId} = { endpoint, p256dh, auth, days }, siehe push.js. null meldet ab.
+  // Mitteilungen: push.{memberId} = { endpoint, p256dh, auth, days, changes }, siehe push.js. null meldet ab.
+  // days = Erinnerung an Matches nach so vielen Tagen, 0 = aus. changes = false: keine Mitteilung bei Änderungen.
   async setPush(coupleId, memberId, phone) {
     await this.fb.updateDoc(this.fb.doc(this.db, "couples", coupleId), { [`push.${memberId}`]: phone });
   }
