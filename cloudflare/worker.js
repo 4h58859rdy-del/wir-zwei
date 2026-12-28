@@ -63,9 +63,8 @@ async function answer({ request, session }, env, ctx) {
       const done = `${list(items)} ${items.length > 1 ? "stehen" : "steht"} auf dem Zettel.`;
       const once = !!session?.new;   // in einem Satz gesagt: danach nicht fragen, was noch fehlt
       const places = await lookup;
-      const open = places ? items.filter(text => !places.catOf(text)) : [];
-      if (!places?.cats.length || !open.length) return finish(done, once);
-      return askCategory(items.length > 1 ? `${done} ${whichCategory(open[0])}` : `${done} In welche Kategorie?`, { open, once }, places.cats);
+      if (!places?.cats.length) return finish(done, once);
+      return askCategory(items.length > 1 ? `${done} ${whichCategory(items[0])}` : `${done} In welche Kategorie?`, { open: items, once }, places.cats);
     }
     case "AMAZON.HelpIntent":
       return say("Sag einfach, was fehlt, zum Beispiel: Klopapier. Was fehlt?", true);
@@ -121,8 +120,8 @@ function say(text, keepOpen, reprompt = "Fehlt noch etwas?") {
 
 // ---------------------------------------------------------------- Kategorien
 //
-// Der Artikel steht schon auf dem Zettel, bevor Alexa fragt. Gefragt wird nur, wenn das Produkt noch
-// keine Kategorie hat. Solange etwas offen ist, merkt sich die Sitzung { open: [Artikel], once, again }.
+// Der Artikel steht schon auf dem Zettel, bevor Alexa fragt. Gefragt wird jedes Mal, auch wenn das Produkt
+// schon eine Kategorie hat. Solange etwas offen ist, merkt sich die Sitzung { open: [Artikel], once, again }.
 
 const whichCategory = (text) => `Welche Kategorie für ${text}?`;
 
@@ -149,15 +148,18 @@ async function answerCategory(intent, { open, once, again }, env) {
     console.error(err);
     return finish("Das Einordnen hat nicht geklappt, auf dem Zettel steht es aber.", once);
   }
-  const { cats, keyOf } = places;
+  const { cats, catOf, keyOf } = places;
   const next = (reply) => rest.length
     ? askCategory(`${reply} ${whichCategory(rest[0])}`, { open: rest, once }, cats)
     : finish(reply, once);
 
-  if (intent.name === "AMAZON.NoIntent" || NO_CATEGORY.test(said)) return next("Okay, ohne Kategorie.");
+  // Ohne Auswahl bleibt es, wie es ist.
+  const old = catOf(text);
+  const unchanged = old ? `bleibt bei ${spoken(old.name)}` : "ohne Kategorie";
+  if (intent.name === "AMAZON.NoIntent" || NO_CATEGORY.test(said)) return next(`Okay, ${unchanged}.`);
   const cat = findCategory(said, cats);
   if (!cat) {
-    if (again) return next(`Dann lasse ich ${text} ohne Kategorie.`);
+    if (again) return next(`Das habe ich nicht verstanden, ${unchanged}.`);
     const choice = `Zur Wahl stehen: ${list(cats.map(c => spoken(c.name)))}. Oder sag: keine.`;
     const lead = said && said !== "?" ? `Die Kategorie ${said} gibt es nicht. ` : "";
     return askCategory(lead + choice, { open, once, again: true }, cats);
@@ -171,7 +173,7 @@ async function answerCategory(intent, { open, once, again }, env) {
   return next(`Okay, Kategorie ${spoken(cat.name)}.`);
 }
 
-const NO_CATEGORY = /^((gar )?keiner?|ohne|egal|(das )?weiß (ich )?nicht|überspringen|weiter)( kategorie)?$/i;
+const NO_CATEGORY = /^((gar )?keiner?|ohne|egal|(das )?weiß (ich )?nicht|überspringen|weiter|wie immer|bleibt( so)?|passt( so)?)( kategorie)?$/i;
 
 /** Name zum Vorlesen, ohne Emojis. */
 const spoken = (name) => name.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").trim() || name;
