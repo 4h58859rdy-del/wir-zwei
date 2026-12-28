@@ -48,6 +48,7 @@ async function answer({ request, session }, env, ctx) {
 
   switch (request.intent.name) {
     case "EintragIntent": {
+      if (DONE.test(request.intent.slots?.artikel?.value?.trim() ?? "")) return say("Alles klar.", false);
       const items = itemsFrom(request.intent.slots?.artikel);
       if (!items.length) return say("Das habe ich nicht verstanden. Was fehlt?", true);
       const lookup = readPlaces(env).catch(err => { console.error("Läden fehlen:", err); return null; });
@@ -74,6 +75,9 @@ async function answer({ request, session }, env, ctx) {
       return say("Alles klar.", false);
   }
 }
+
+/** Manchmal hält Alexa auch die Antwort auf „Noch etwas?“ für einen Artikel. */
+const DONE = /^(nein|nee?|nö|nein danke|nichts( mehr)?|nein nichts( mehr)?|fertig|das war('?s| es| alles)|das ist alles)$/i;
 
 /** „klopapier und zwei liter milch“ wird zu [„Klopapier“, „Zwei liter milch“]. Bekannte Artikel behalten ihre Schreibweise. */
 function itemsFrom(slot) {
@@ -110,6 +114,8 @@ function say(text, keepOpen, reprompt = "Fehlt noch etwas?") {
   const speech = { type: "PlainText", text };
   return {
     version: "1.0",
+    // Muss ausdrücklich dastehen: Ohne Angabe behält Alexa die alten Werte und die Frage nach dem Laden bliebe offen.
+    sessionAttributes: { open: [], again: null },
     response: {
       outputSpeech: speech,
       ...(keepOpen ? { reprompt: { outputSpeech: { type: "PlainText", text: reprompt } } } : {}),
@@ -135,7 +141,7 @@ function askShop(text, attributes, shops) {
   const hints = [...shops, ...COMMON.map((name, i) => ({ id: `neu${i}`, name })).filter(c => !shops.some(s => plain(s.name) === plain(c.name)))];
   const names = hints.map(c => ({ id: c.id, name: { value: plain(c.name) } })).filter(v => v.name.value).slice(0, 100);
   const out = say(text, true, whichShop(attributes.open[0]));
-  out.sessionAttributes = attributes;
+  out.sessionAttributes = { again: null, ...attributes };
   if (names.length) out.response.directives = [
     { type: "Dialog.UpdateDynamicEntities", updateBehavior: "REPLACE", types: [{ name: "ARTIKEL", values: names }] },
   ];
@@ -162,14 +168,14 @@ async function answerShop(intent, { open, once, again }, env) {
   // Ohne Auswahl bleibt es, wie es ist.
   const old = shopOf(text);
   const unchanged = old ? `bleibt bei ${spoken(old.name)}` : "ohne Laden";
-  if (intent.name === "AMAZON.NoIntent" || NO_SHOP.test(said)) return next(`Okay, ${unchanged}.`);
+  if (intent.name === "AMAZON.NoIntent" || NO_SHOP.test(said) || DONE.test(said)) return next(`Okay, ${unchanged}.`);
   let shop = findShop(said, shops);
   const name = shop ? "" : shopName(said);
   const create = !shop && name && (!shops.length || plain(name) === again);
   if (create) {
     shop = { id: newId(), name, pos: (shops.at(-1)?.pos ?? 0) + 1 };
   } else if (!shop) {
-    if (again !== undefined) return next(`Das habe ich nicht verstanden, ${unchanged}.`);
+    if (again != null) return next(`Das habe ich nicht verstanden, ${unchanged}.`);
     const choice = shops.length ? `Zur Wahl stehen: ${list(shops.map(c => spoken(c.name)))}.` : `${whichShop(text)} Zum Beispiel Rewe oder Aldi.`;
     return askShop(name
       ? `Den Laden ${name} gibt es noch nicht. ${choice} Oder sag noch einmal ${name}, dann lege ich ihn an.`
