@@ -1,16 +1,17 @@
-// Einkaufszettel nach Läden und Kategorien. Beides legt ihr selbst an.
+// Einkaufszettel nach Läden. Die legt ihr selbst an.
 //
 // Gespeichert am Paar unter „shopping“, dafür reichen die vorhandenen Sicherheitsregeln:
 //  shops  = { [id]: { name, pos } | null }     null = gelöscht
-//  cats   = { [id]: { name, pos } | null }
-//  places = { [Produkt]: { shop, cat } }       leer = ohne Laden bzw. ohne Kategorie
+//  places = { [Produkt]: { shop } }            leer = ohne Laden
+//
+// Früher gab es auch Kategorien („cats“ und „cat“). Was davon noch gespeichert ist, bleibt unbeachtet.
 //
 // Die Zuordnung hängt am Produkt und nicht an der Zeile auf dem Zettel. So landet auch das
 // richtig, was über Siri, Alexa oder aus einem Rezept kommt, und die App merkt es sich.
 
 import { knownIngredient, parseIngredient } from "./own-recipes.js";
 
-export const EMPTY = { shops: {}, cats: {}, places: {} };
+export const EMPTY = { shops: {}, places: {} };
 
 /** Wie setDoc mit merge: nur die genannten Einträge ändern sich. */
 export function mergeShopping(old, patch) {
@@ -32,30 +33,22 @@ export function productKey(text) {
   return knownIngredient(name) ?? name.toLowerCase();
 }
 
-/** Läden oder Kategorien in eurer Reihenfolge: [{ id, name, pos }] */
-export const groupList = (entries) => Object.entries(entries ?? {})
+/** Läden in eurer Reihenfolge: [{ id, name, pos }] */
+export const shopList = (entries) => Object.entries(entries ?? {})
   .filter(([, g]) => g?.name)
   .map(([id, g]) => ({ id, name: g.name, pos: g.pos ?? 0 }))
   .sort((a, b) => a.pos - b.pos || a.id.localeCompare(b.id));
 
-/** Wohin gehört das Produkt? Gelöschte Läden und Kategorien zählen als keine. */
+/** Kennung vom Laden des Produkts. Ein gelöschter Laden zählt als keiner („“). */
 export function placeOf(shopping, text) {
-  const p = shopping.places[productKey(text)] ?? {};
-  return { shop: shopping.shops[p.shop] ? p.shop : "", cat: shopping.cats[p.cat] ? p.cat : "" };
+  const { shop } = shopping.places[productKey(text)] ?? {};
+  return shopping.shops[shop] ? shop : "";
 }
 
-/**
- * Offene Sachen gruppiert: [{ id, name, cats: [{ id, name, items }] }], nur was nicht leer ist.
- * Ohne Laden steht oben, damit Neues auffällt. Ohne Kategorie steht im Laden zuerst.
- */
+/** Offene Sachen gruppiert: [{ id, name, items }], nur was nicht leer ist. Ohne Laden steht oben, damit Neues auffällt. */
 export function groupItems(items, shopping) {
-  const none = { id: "", name: "" };
-  const placed = items.map(item => ({ item, ...placeOf(shopping, item.text) }));
-  return [none, ...groupList(shopping.shops)].map(shop => ({
-    ...shop,
-    cats: [none, ...groupList(shopping.cats)].map(cat => ({
-      ...cat,
-      items: placed.filter(p => p.shop === shop.id && p.cat === cat.id).map(p => p.item),
-    })).filter(c => c.items.length),
-  })).filter(s => s.cats.length);
+  const placed = items.map(item => ({ item, shop: placeOf(shopping, item.text) }));
+  return [{ id: "", name: "" }, ...shopList(shopping.shops)]
+    .map(shop => ({ ...shop, items: placed.filter(p => p.shop === shop.id).map(p => p.item) }))
+    .filter(s => s.items.length);
 }
